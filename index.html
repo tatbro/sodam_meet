@@ -15,6 +15,9 @@
       --green: #536b54;
       --green2: #e9efe7;
       --gold: #b18b53;
+      --warn: #b86b28;
+      --warn-bg: #fff4e6;
+      --warn-line: #f0c996;
     }
     * { box-sizing: border-box; }
     body {
@@ -24,19 +27,76 @@
       font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
     }
     .wrap { max-width: 760px; margin: auto; padding: 28px 18px 60px; }
-    .head { text-align: center; padding: 20px 0 28px; }
+    .head { text-align: center; padding: 20px 0 24px; }
     .eyebrow { font-size: 12px; letter-spacing: .18em; color: var(--gold); }
     h1 { font-size: 30px; margin: 8px 0 6px; letter-spacing: -.04em; }
     .sub { font-size: 13px; color: var(--muted); }
+
+    .notice-banner {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      background: var(--card);
+      border: 1px solid var(--gold);
+      border-left: 5px solid var(--gold);
+      border-radius: 16px;
+      padding: 13px 16px;
+      margin-bottom: 14px;
+      font-size: 14px;
+      font-weight: 600;
+      box-shadow: 0 8px 20px #2928200d;
+    }
+    .notice-banner.show { display: flex; }
+    .notice-banner.warn {
+      background: var(--warn-bg);
+      border-color: var(--warn-line);
+      border-left-color: var(--warn);
+      color: #6b380c;
+    }
+    .notice-close {
+      background: none !important;
+      color: inherit !important;
+      padding: 2px 6px !important;
+      font-size: 18px;
+      line-height: 1;
+    }
+
     .timer {
       background: var(--green);
       color: #fff;
       border-radius: 24px;
-      padding: 24px;
+      padding: 22px 24px 24px;
       text-align: center;
       box-shadow: 0 12px 30px #536b5420;
+      transition: background .25s ease, box-shadow .25s ease;
     }
-    .timer small { opacity: .85; }
+    .timer.soon {
+      background: var(--warn);
+      box-shadow: 0 12px 30px #b86b2833;
+    }
+    .timer-top {
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 4px;
+    }
+    .timer small { opacity: .9; }
+    .sound-btn {
+      background: rgba(255, 255, 255, 0.2) !important;
+      color: #fff !important;
+      border: 1px solid rgba(255, 255, 255, 0.35) !important;
+      border-radius: 999px !important;
+      padding: 5px 11px !important;
+      font-size: 12px !important;
+      font-weight: 600 !important;
+    }
+    .sound-btn.active {
+      background: #fff !important;
+      color: var(--green) !important;
+    }
     .time {
       font-size: clamp(48px, 13vw, 76px);
       font-weight: 750;
@@ -44,7 +104,8 @@
       font-variant-numeric: tabular-nums;
       margin: 4px 0;
     }
-    .status { font-size: 12px; opacity: .88; }
+    .status { font-size: 13px; opacity: .92; min-height: 19px; }
+
     .panel {
       background: var(--card);
       border: 1px solid var(--line);
@@ -63,6 +124,11 @@
       border-radius: 15px;
       padding: 15px;
       background: #fff;
+      transition: border-color .25s ease, background .25s ease;
+    }
+    .table.changed {
+      border-color: var(--gold);
+      background: #fffcf5;
     }
     .table-head {
       display: flex;
@@ -178,8 +244,16 @@
       <div class="sub">함께 나누는 시간, 새로운 만남</div>
     </header>
 
-    <section class="timer">
-      <small>다음 로테이션까지 남은 시간</small>
+    <div class="notice-banner" id="noticeBanner" role="status" aria-live="polite">
+      <span id="noticeText"></span>
+      <button class="notice-close" id="closeNotice" type="button" aria-label="알림 닫기">×</button>
+    </div>
+
+    <section class="timer" id="timerCard">
+      <div class="timer-top">
+        <small>다음 로테이션까지 남은 시간</small>
+        <button class="sound-btn" id="soundToggle" type="button">알람 소리 켜기</button>
+      </div>
       <div class="time" id="clock">--:--</div>
       <div class="status" id="timerStatus">운영자가 모임을 시작하면 카운트다운이 표시됩니다.</div>
     </section>
@@ -274,9 +348,111 @@
     let state = null;
     let lastRevision = 0;
     let lastEndAlert = null;
+    let lastWarnEndsAt = null;
+    let lastGroupsSignature = null;
+    let noticeTimer = null;
+    let audioCtx = null;
+    let soundUnlocked = false;
     let draftSeatCounts = [4, 4];
 
     const $ = id => document.getElementById(id);
+
+    function showNotice(message, { warn = false, duration = 6000 } = {}) {
+      const banner = $('noticeBanner');
+      $('noticeText').textContent = message;
+      banner.classList.toggle('warn', warn);
+      banner.classList.add('show');
+
+      if (noticeTimer) clearTimeout(noticeTimer);
+      if (duration > 0) {
+        noticeTimer = setTimeout(() => {
+          banner.classList.remove('show');
+        }, duration);
+      }
+    }
+
+    $('closeNotice').onclick = () => {
+      if (noticeTimer) clearTimeout(noticeTimer);
+      $('noticeBanner').classList.remove('show');
+    };
+
+    function unlockAudio() {
+      try {
+        if (!audioCtx) {
+          const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+          if (!AudioContextClass) return false;
+          audioCtx = new AudioContextClass();
+        }
+        if (audioCtx.state === 'suspended') {
+          audioCtx.resume();
+        }
+        soundUnlocked = true;
+        const btn = $('soundToggle');
+        btn.textContent = '알람 소리 켜짐';
+        btn.classList.add('active');
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    function playChime(notes, gap = 0.26, duration = 0.22, volume = 0.24) {
+      try {
+        unlockAudio();
+        if (!audioCtx) return;
+        const now = audioCtx.currentTime;
+
+        notes.forEach((freq, idx) => {
+          const start = now + idx * gap;
+          const osc = audioCtx.createOscillator();
+          const gain = audioCtx.createGain();
+
+          osc.type = 'sine';
+          osc.frequency.setValueAtTime(freq, start);
+
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.exponentialRampToValueAtTime(volume, start + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+
+          osc.connect(gain);
+          gain.connect(audioCtx.destination);
+
+          osc.start(start);
+          osc.stop(start + duration + 0.02);
+        });
+      } catch {
+        // 오디오 재생 제한 환경 무시
+      }
+    }
+
+    function playWarnSound() {
+      playChime([783.99, 987.77], 0.18, 0.14, 0.16);
+    }
+
+    function playEndAlarm() {
+      playChime([880, 1174.66, 880, 1174.66], 0.25, 0.22, 0.28);
+      if (navigator.vibrate) {
+        try {
+          navigator.vibrate([300, 150, 300, 150, 400]);
+        } catch {
+          // 진동 미지원 환경 무시
+        }
+      }
+    }
+
+    $('soundToggle').onclick = () => {
+      const ok = unlockAudio();
+      if (ok) {
+        playChime([659.25, 880], 0.15, 0.12, 0.14);
+        showNotice('알람 소리가 활성화되었습니다. 타이머 1분 전 예고와 종료 시 알림이 울립니다.', {
+          duration: 3500
+        });
+      }
+    };
+
+    document.addEventListener('pointerdown', () => {
+      if (!soundUnlocked) unlockAudio();
+    }, { once: true });
 
     async function request(path, method = 'GET', body = null) {
       const headers = { 'Content-Type': 'application/json' };
@@ -325,8 +501,27 @@
       });
     }
 
+    function getGroupsSignature(groups) {
+      return JSON.stringify((groups || []).map(g => ({
+        name: g.name,
+        capacity: g.capacity,
+        members: g.members || []
+      })));
+    }
+
     function render(s) {
       state = s;
+      const nextSig = getGroupsSignature(s.groups);
+      const groupsChanged = lastGroupsSignature !== null && lastGroupsSignature !== nextSig;
+      lastGroupsSignature = nextSig;
+
+      if (groupsChanged && (s.groups || []).length > 0) {
+        showNotice('새로운 자리 배치가 적용되었습니다! 테이블을 확인해 주세요.', {
+          warn: false,
+          duration: 6000
+        });
+      }
+
       const tablesEl = $('tables');
       tablesEl.innerHTML = '';
 
@@ -335,7 +530,7 @@
       } else {
         s.groups.forEach((g, i) => {
           const card = document.createElement('div');
-          card.className = 'table';
+          card.className = groupsChanged ? 'table changed' : 'table';
 
           const head = document.createElement('div');
           head.className = 'table-head';
@@ -387,8 +582,10 @@
       if (!state) return;
       const clockEl = $('clock');
       const statusEl = $('timerStatus');
+      const timerCard = $('timerCard');
 
       if (!state.running || !state.endsAt) {
+        timerCard.classList.remove('soon');
         clockEl.textContent = '--:--';
         statusEl.textContent = '운영자가 타이머를 시작하면 카운트다운이 표시됩니다.';
         return;
@@ -400,14 +597,40 @@
       const secs = totalSec % 60;
 
       clockEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-      statusEl.textContent = `로테이션 간격 ${state.interval}분 · 실시간 동기화 중`;
+
+      if (totalSec > 0 && totalSec <= 60) {
+        timerCard.classList.add('soon');
+        statusEl.textContent = '곧 자리 로테이션이 진행됩니다! 대화를 정리해 주세요.';
+        if (lastWarnEndsAt !== state.endsAt) {
+          lastWarnEndsAt = state.endsAt;
+          playWarnSound();
+          showNotice('로테이션 1분 전입니다! 곧 새로운 자리 배치가 진행됩니다.', {
+            warn: true,
+            duration: 7000
+          });
+        }
+      } else if (totalSec > 60) {
+        timerCard.classList.remove('soon');
+        statusEl.textContent = `로테이션 간격 ${state.interval}분 · 실시간 동기화 중`;
+      }
 
       if (ms === 0 && lastEndAlert !== state.endsAt) {
         lastEndAlert = state.endsAt;
+        timerCard.classList.add('soon');
+        statusEl.textContent = '로테이션 시간이 되었습니다! 새 자리를 확인해 주세요.';
+        playEndAlarm();
+        showNotice('로테이션 시간이 되었습니다! 새 자리 배치를 확인해 주세요.', {
+          warn: true,
+          duration: 8000
+        });
         if ('Notification' in window && Notification.permission === 'granted') {
-          new Notification('소담여정 모임', {
-            body: '로테이션 시간이 되었습니다. 새 배치를 확인해 주세요.'
-          });
+          try {
+            new Notification('소담여정 모임', {
+              body: '로테이션 시간이 되었습니다. 새 배치를 확인해 주세요.'
+            });
+          } catch {
+            // 알림 생성 제한 환경 무시
+          }
         }
       }
     }
@@ -515,6 +738,7 @@
     };
 
     $('startTimer').onclick = () => {
+      unlockAudio();
       const n = Number($('customInterval').value || $('interval').value) || state?.interval || 30;
       adminAction('/start', { interval: n });
     };
