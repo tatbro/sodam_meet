@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f7f4ee">
   <title>소담여정 모임</title>
+  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
   <style>
     :root {
       --ink: #22211a;
@@ -345,7 +346,7 @@
         <div class="qr-box">
           <div class="label" id="sessionCodeLabel">세션 코드: 미발급</div>
           <div class="qr-canvas-wrap">
-            <canvas id="qrCanvas" width="200" height="200"></canvas>
+            <canvas id="qrCanvas" width="220" height="220"></canvas>
           </div>
           <div class="row" style="margin-top:8px">
             <button id="createNewQr" type="button">새 모임 QR 생성</button>
@@ -454,106 +455,40 @@
       return u.toString();
     }
 
-    // 외부 라이브러리 없이 QR코드(버전 3, 29x29)를 캔버스에 그리는 경량 렌더러
     function drawQrCode(text) {
       const canvas = $('qrCanvas');
       if (!canvas) return;
       const ctx = canvas.getContext('2d');
-      const size = 29;
-      const matrix = Array.from({ length: size }, () => Array(size).fill(null));
-      const reserved = Array.from({ length: size }, () => Array(size).fill(false));
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-      function placeFinder(r0, c0) {
-        for (let r = -1; r <= 7; r++) {
-          for (let c = -1; c <= 7; c++) {
-            const rr = r0 + r;
-            const cc = c0 + c;
-            if (rr < 0 || rr >= size || cc < 0 || cc >= size) continue;
-            const inBox = r >= 0 && r <= 6 && c >= 0 && c <= 6;
-            const border = r === 0 || r === 6 || c === 0 || c === 6;
-            const center = r >= 2 && r <= 4 && c >= 2 && c <= 4;
-            matrix[rr][cc] = inBox && (border || center);
-            reserved[rr][cc] = true;
+      if (!window.QRCode || typeof window.QRCode.toCanvas !== 'function') {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#666458';
+        ctx.font = '600 14px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('QR 라이브러리를 불러오는 중...', canvas.width / 2, canvas.height / 2);
+        return;
+      }
+
+      window.QRCode.toCanvas(
+        canvas,
+        text || window.location.href,
+        {
+          width: 220,
+          margin: 2,
+          errorCorrectionLevel: 'M',
+          color: {
+            dark: '#22211a',
+            light: '#ffffff'
+          }
+        },
+        err => {
+          if (err) {
+            $('adminMsg').textContent = 'QR코드를 그리는 중 오류가 발생했습니다.';
           }
         }
-      }
-
-      placeFinder(0, 0);
-      placeFinder(0, size - 7);
-      placeFinder(size - 7, 0);
-
-      for (let i = 8; i < size - 8; i++) {
-        matrix[6][i] = i % 2 === 0;
-        reserved[6][i] = true;
-        matrix[i][6] = i % 2 === 0;
-        reserved[i][6] = true;
-      }
-
-      // 정렬 패턴 (22, 22)
-      for (let r = -2; r <= 2; r++) {
-        for (let c = -2; c <= 2; c++) {
-          const rr = 22 + r;
-          const cc = 22 + c;
-          const dist = Math.max(Math.abs(r), Math.abs(c));
-          matrix[rr][cc] = dist === 2 || dist === 0;
-          reserved[rr][cc] = true;
-        }
-      }
-
-      matrix[size - 8][8] = true;
-      reserved[size - 8][8] = true;
-
-      // 텍스트를 비트 스트림으로 변환 (버전 3 L 레벨 최대 데이터 용량: 55바이트)
-      const bytes = new TextEncoder().encode(text || 'https://example.com');
-      const bits = [];
-      const pushBits = (val, len) => {
-        for (let i = len - 1; i >= 0; i--) bits.push((val >> i) & 1);
-      };
-      pushBits(4, 4); // byte mode
-      pushBits(bytes.length, 8);
-      for (const b of bytes) pushBits(b, 8);
-      pushBits(0, Math.min(4, 440 - bits.length));
-      while (bits.length % 8 !== 0) bits.push(0);
-      const padBytes = [0xec, 0x11];
-      let pIdx = 0;
-      while (bits.length < 440) {
-        pushBits(padBytes[pIdx % 2], 8);
-        pIdx++;
-      }
-
-      // 지그재그 배치
-      let bitCursor = 0;
-      let upward = true;
-      for (let col = size - 1; col > 0; col -= 2) {
-        if (col === 6) col--;
-        const rows = upward
-          ? Array.from({ length: size }, (_, i) => size - 1 - i)
-          : Array.from({ length: size }, (_, i) => i);
-        for (const r of rows) {
-          for (const c of [col, col - 1]) {
-            if (!reserved[r][c]) {
-              const bit = bitCursor < bits.length ? bits[bitCursor++] : ((r + c) % 2);
-              const masked = ((r + c) % 2 === 0) ? (bit ^ 1) : bit;
-              matrix[r][c] = masked === 1;
-            }
-          }
-        }
-        upward = !upward;
-      }
-
-      const cell = Math.floor(canvas.width / size);
-      const offset = Math.floor((canvas.width - cell * size) / 2);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      ctx.fillStyle = '#22211a';
-
-      for (let r = 0; r < size; r++) {
-        for (let c = 0; c < size; c++) {
-          if (matrix[r][c]) {
-            ctx.fillRect(offset + c * cell, offset + r * cell, cell, cell);
-          }
-        }
-      }
+      );
     }
 
     function syncQrUi() {
@@ -1165,6 +1100,7 @@
       }
     };
 
+    window.addEventListener('load', syncQrUi);
     syncQrUi();
     refresh();
     setInterval(refresh, 3000);
