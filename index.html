@@ -5,7 +5,6 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f7f4ee">
   <title>소담여정 모임</title>
-  <script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.4/build/qrcode.min.js"></script>
   <style>
     :root {
       --ink: #22211a;
@@ -221,29 +220,6 @@
       padding: 14px;
       margin-bottom: 14px;
     }
-    .qr-box {
-      border: 1.5px solid var(--line);
-      background: var(--paper);
-      border-radius: 16px;
-      padding: 16px;
-      text-align: center;
-      margin-bottom: 18px;
-    }
-    .qr-canvas-wrap {
-      display: inline-flex;
-      padding: 12px;
-      background: #fff;
-      border: 1.5px solid var(--line);
-      border-radius: 14px;
-      margin: 10px 0;
-    }
-    .qr-url {
-      font-size: 13px;
-      font-weight: 600;
-      color: var(--muted);
-      word-break: break-all;
-      margin-top: 6px;
-    }
     .people { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
     .person {
       display: inline-flex;
@@ -312,17 +288,17 @@
         <button class="sound-btn" id="soundToggle" type="button">알람 소리 켜기</button>
       </div>
       <div class="time" id="clock">--:--</div>
-      <div class="status" id="timerStatus">이번 모임 QR코드로 접속해 주세요.</div>
+      <div class="status" id="timerStatus">모임이 시작되면 카운트다운이 표시됩니다.</div>
     </section>
 
     <section class="panel">
       <h2>현재 모임 배치</h2>
       <div id="tables" class="tables">
-        <div class="empty">이번 모임 QR코드로 접속하면 현재 배치가 표시됩니다.</div>
+        <div class="empty">아직 배치가 등록되지 않았습니다.</div>
       </div>
     </section>
 
-    <p class="note">배치는 랜덤이며, 자동으로 업데이트됩니다.</p>
+    <p class="note">배치는 랜덤이며 자동으로 업데이트됩니다.</p>
 
     <button class="admin-link" id="adminEntry" type="button">운영자 관리</button>
 
@@ -338,29 +314,14 @@
           <input class="field" id="password" type="password" placeholder="비밀번호 입력">
           <button id="login" type="button">로그인</button>
         </div>
-        <div class="msg" id="loginMsg">Vercel 환경변수 ADMIN_PASSWORD에 설정한 비밀번호를 입력하세요.</div>
+        <div class="msg" id="loginMsg">비밀번호를 입력하세요.</div>
       </div>
 
       <div id="controls" class="hidden">
-        <h2>이번 모임 QR코드</h2>
-        <div class="qr-box">
-          <div class="label" id="sessionCodeLabel">세션 코드: 미발급</div>
-          <div class="qr-canvas-wrap">
-            <canvas id="qrCanvas" width="220" height="220"></canvas>
-          </div>
-          <div class="row" style="margin-top:8px">
-            <button id="createNewQr" type="button">새 모임 QR 생성</button>
-            <button class="secondary" id="copyInviteLink" type="button">참석자 링크 복사</button>
-          </div>
-          <div class="qr-url" id="inviteUrlText">새 모임 QR을 생성하면 참석자용 주소가 표시됩니다.</div>
-        </div>
-
-        <div class="divider"></div>
-
         <h2>테이블 및 자릿수 설정</h2>
         <div class="inline">
           <input class="field" id="tableCountInput" type="number" min="1" max="30" placeholder="테이블 수 (예: 3)">
-          <button class="secondary" id="buildSeatInputs" type="button">자릿수 칸 만들기</button>
+          <button class="secondary" id="buildSeatInputs" type="button">테이블 만들기</button>
         </div>
         <div id="seatInputs" class="seat-grid"></div>
         <div class="row" style="margin-top:12px">
@@ -371,13 +332,13 @@
 
         <h2>카운트다운 시간 설정</h2>
         <div>
-          <label class="label" for="customInterval">로테이션 시간 직접 입력 (분)</label>
+          <label class="label" for="customInterval">로테이션 시간 입력 (분)</label>
           <input class="field" id="customInterval" type="number" min="1" max="600" placeholder="예: 25">
         </div>
         <div class="row" style="margin-top:12px">
           <button class="secondary" id="applyInterval" type="button">시간 적용</button>
-          <button id="startTimer" type="button">타이머 시작 / 초기화</button>
-          <button class="danger" id="stopTimer" type="button">타이머 정지</button>
+          <button id="startTimer" type="button">타이머 시작</button>
+          <button class="danger" id="stopTimer" type="button">타이머 일시정지</button>
         </div>
 
         <div class="divider"></div>
@@ -423,8 +384,6 @@
   <script>
     const API = '/api';
     const FIXED_HOST_KEY = 'sodam_fixed_host_v1';
-    const urlParams = new URLSearchParams(window.location.search);
-    let sessionId = (urlParams.get('s') || '').trim();
     let token = sessionStorage.getItem('sodam_admin_token') || '';
     let state = null;
     let lastRevision = 0;
@@ -447,67 +406,6 @@
     })();
 
     const $ = id => document.getElementById(id);
-
-    function getInviteUrl(id) {
-      if (!id) return '';
-      const u = new URL(window.location.href);
-      u.searchParams.set('s', id);
-      return u.toString();
-    }
-
-    function drawQrCode(text) {
-      const canvas = $('qrCanvas');
-      if (!canvas) return;
-      const ctx = canvas.getContext('2d');
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-      if (!window.QRCode || typeof window.QRCode.toCanvas !== 'function') {
-        ctx.fillStyle = '#ffffff';
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.fillStyle = '#666458';
-        ctx.font = '600 14px sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText('QR 라이브러리를 불러오는 중...', canvas.width / 2, canvas.height / 2);
-        return;
-      }
-
-      window.QRCode.toCanvas(
-        canvas,
-        text || window.location.href,
-        {
-          width: 220,
-          margin: 2,
-          errorCorrectionLevel: 'M',
-          color: {
-            dark: '#22211a',
-            light: '#ffffff'
-          }
-        },
-        err => {
-          if (err) {
-            $('adminMsg').textContent = 'QR코드를 그리는 중 오류가 발생했습니다.';
-          }
-        }
-      );
-    }
-
-    function syncQrUi() {
-      const codeEl = $('sessionCodeLabel');
-      const urlEl = $('inviteUrlText');
-      if (!codeEl || !urlEl) return;
-
-      if (!sessionId) {
-        codeEl.textContent = '세션 코드: 미발급';
-        urlEl.textContent = '새 모임 QR을 생성하면 이번 모임 전용 주소가 만들어집니다.';
-        drawQrCode(window.location.href);
-        return;
-      }
-
-      const inviteUrl = getInviteUrl(sessionId);
-      codeEl.textContent = `이번 모임 코드: ${sessionId}`;
-      urlEl.textContent = inviteUrl;
-      drawQrCode(inviteUrl);
-    }
 
     function saveFixedHostConfig() {
       localStorage.setItem(FIXED_HOST_KEY, JSON.stringify(fixedHostConfig));
@@ -685,7 +583,7 @@
       const ok = unlockAudio();
       if (ok) {
         playChime([659.25, 880], 0.15, 0.12, 0.14);
-        showNotice('알람 소리가 활성화되었습니다. 타이머 1분 전 예고와 종료 시 알림이 울립니다.', {
+        showNotice('알람 소리가 활성화되었습니다. 1분 전과 종료 시에 알림이 울립니다.', {
           duration: 3500
         });
       }
@@ -698,22 +596,13 @@
     async function request(path, method = 'GET', body = null) {
       const headers = { 'Content-Type': 'application/json' };
       if (token) headers.Authorization = 'Bearer ' + token;
-      if (sessionId) headers['x-session-id'] = sessionId;
-
-      const sep = path.includes('?') ? '&' : '?';
-      const targetUrl = sessionId ? `${API}${path}${sep}s=${encodeURIComponent(sessionId)}` : `${API}${path}`;
-
-      const res = await fetch(targetUrl, {
+      const res = await fetch(API + path, {
         method,
         headers,
         body: body ? JSON.stringify(body) : undefined
       });
       const data = await res.json().catch(() => ({ error: '응답을 읽을 수 없습니다.' }));
-      if (!res.ok) {
-        const err = new Error(data.error || '요청에 실패했습니다.');
-        err.missingSession = Boolean(data.missingSession);
-        throw err;
-      }
+      if (!res.ok) throw new Error(data.error || '요청에 실패했습니다.');
       return data;
     }
 
@@ -757,15 +646,6 @@
         capacity: g.capacity,
         members: g.members || []
       })));
-    }
-
-    function renderSessionUnavailable(msg = '이번 모임 QR코드로 접속해 주세요.') {
-      state = null;
-      lastRevision = 0;
-      $('clock').textContent = '--:--';
-      $('timerCard').classList.remove('soon');
-      $('timerStatus').textContent = msg;
-      $('tables').innerHTML = `<div class="empty">${msg}</div>`;
     }
 
     function render(s) {
@@ -815,7 +695,6 @@
 
       if ($('controls').classList.contains('hidden')) return;
 
-      syncQrUi();
       if (document.activeElement !== $('customInterval')) {
         $('customInterval').value = String(s.interval || 30);
       }
@@ -857,7 +736,7 @@
       if (!state.running || !state.endsAt) {
         timerCard.classList.remove('soon');
         clockEl.textContent = '--:--';
-        statusEl.textContent = '운영자가 타이머를 시작하면 카운트다운이 표시됩니다.';
+        statusEl.textContent = '모임이 시작되면 카운트다운이 표시됩니다.';
         return;
       }
 
@@ -889,14 +768,14 @@
         timerCard.classList.add('soon');
         statusEl.textContent = '로테이션 시간이 되었습니다! 새 자리를 확인해 주세요.';
         playEndAlarm();
-        showNotice('로테이션 시간이 되었습니다! 새 자리 배치를 확인해 주세요.', {
+        showNotice('로테이션 시간이 되었습니다! 새로운 배치를 확인해 주세요.', {
           warn: true,
           duration: 8000
         });
         if ('Notification' in window && Notification.permission === 'granted') {
           try {
             new Notification('소담여정 모임', {
-              body: '로테이션 시간이 되었습니다. 새 배치를 확인해 주세요.'
+              body: '로테이션 시간이 되었습니다. 새로운 배치를 확인해 주세요.'
             });
           } catch {}
         }
@@ -904,10 +783,6 @@
     }
 
     async function refresh() {
-      if (!sessionId) {
-        renderSessionUnavailable('이번 모임 QR코드로 접속해 주세요.');
-        return;
-      }
       try {
         const s = await request('/state');
         if (!state || s.revision !== lastRevision) {
@@ -916,12 +791,8 @@
         } else {
           state = s;
         }
-      } catch (err) {
-        if (err.missingSession) {
-          renderSessionUnavailable('유효하지 않거나 종료된 모임 QR입니다. 이번 모임 QR로 다시 접속해 주세요.');
-        } else {
-          $('timerStatus').textContent = '서버 연결을 확인하고 있습니다.';
-        }
+      } catch {
+        $('timerStatus').textContent = '서버 연결을 확인하고 있습니다.';
       }
     }
 
@@ -949,7 +820,6 @@
       if (token) {
         $('loginArea').classList.add('hidden');
         $('controls').classList.remove('hidden');
-        syncQrUi();
         if (state) render(state);
       }
     };
@@ -962,7 +832,6 @@
         $('password').value = '';
         $('loginArea').classList.add('hidden');
         $('controls').classList.remove('hidden');
-        syncQrUi();
         await refresh();
         if (state) render(state);
         $('adminMsg').textContent = '관리자 로그인되었습니다.';
@@ -976,38 +845,6 @@
     });
 
     $('logout').onclick = logout;
-
-    $('createNewQr').onclick = async () => {
-      if (!confirm('새 모임 QR을 생성하면 기존 참석자 명단과 배치가 초기화됩니다. 진행할까요?')) return;
-      try {
-        const s = await request('/session/new', 'POST', {});
-        sessionId = s.sessionId;
-        const nextUrl = new URL(window.location.href);
-        nextUrl.searchParams.set('s', sessionId);
-        history.replaceState(null, '', nextUrl.toString());
-        lastRevision = s.revision;
-        lastGroupsSignature = null;
-        render(s);
-        syncQrUi();
-        $('adminMsg').textContent = `새 모임 코드(${sessionId})와 QR코드가 생성되었습니다.`;
-      } catch (e) {
-        $('adminMsg').textContent = e.message;
-      }
-    };
-
-    $('copyInviteLink').onclick = async () => {
-      if (!sessionId) {
-        $('adminMsg').textContent = '먼저 새 모임 QR을 생성해 주세요.';
-        return;
-      }
-      const inviteUrl = getInviteUrl(sessionId);
-      try {
-        await navigator.clipboard.writeText(inviteUrl);
-        $('adminMsg').textContent = '참석자용 링크를 복사했습니다.';
-      } catch {
-        $('adminMsg').textContent = inviteUrl;
-      }
-    };
 
     $('fixedHostSelect').addEventListener('change', () => {
       fixedHostConfig.name = $('fixedHostSelect').value;
@@ -1100,8 +937,6 @@
       }
     };
 
-    window.addEventListener('load', syncQrUi);
-    syncQrUi();
     refresh();
     setInterval(refresh, 3000);
     setInterval(tick, 250);
