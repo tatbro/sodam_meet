@@ -1,3 +1,5 @@
+💛
+
 <!doctype html>
 <html lang="ko">
 <head>
@@ -275,7 +277,7 @@
     <header class="head">
       <div class="eyebrow">SODAM YEOJEONG · TOGETHER</div>
       <h1>소담여정 모임</h1>
-      <div class="sub">새로운 만남, 함께 나누는 시간</div>
+      <div class="sub">함께 나누는 시간, 새로운 만남</div>
     </header>
 
     <div class="notice-banner" id="noticeBanner" role="status" aria-live="polite">
@@ -286,7 +288,7 @@
     <section class="timer" id="timerCard">
       <div class="timer-top">
         <small id="timerLabel">세션 남은 시간</small>
-        <button class="sound-btn" id="soundToggle" type="button">알람 소리 켜기</button>
+        <button class="sound-btn" id="soundToggle" type="button">알림 켜기</button>
       </div>
       <div class="time" id="clock">--:--</div>
       <div class="status" id="timerStatus">세션이 시작되면 카운트다운이 표시됩니다.</div>
@@ -299,7 +301,7 @@
       </div>
     </section>
 
-    <p class="note">배치는 랜덤이며 세션이 바뀌면 자동으로 업데이트됩니다.</p>
+    <p class="note">배치는 랜덤이며 자동으로 업데이트됩니다.</p>
 
     <button class="admin-link" id="adminEntry" type="button">관리자 설정</button>
 
@@ -310,7 +312,7 @@
       </div>
 
       <div id="loginArea">
-        <label class="label" for="password">관리자 비밀번호</label>
+        <label class="label" for="password">비밀번호</label>
         <div class="inline">
           <input class="field" id="password" type="password" placeholder="비밀번호 입력">
           <button id="login" type="button">로그인</button>
@@ -344,7 +346,7 @@
         <div class="divider"></div>
 
         <div class="section-head">
-          <h2>참석자 설정</h2>
+          <h2>참석자 명단 및 고정 테이블</h2>
           <span class="pill" id="participantCountBadge">총 0명 / 8석</span>
         </div>
         <div class="fixed-box">
@@ -384,7 +386,7 @@
   <script>
     const API = '/api';
     const FIXED_HOST_KEY = 'sodam_fixed_host_v1';
-    const MOVE_SECONDS = 60; // 카운트다운 (1분)
+    const MOVE_SECONDS = 60; // 자리 바꾸기 카운트다운 (1분)
 
     let token = sessionStorage.getItem('sodam_admin_token') || '';
     let state = null;
@@ -486,7 +488,7 @@
       const tableSel = $('fixedTableSelect');
       if (!hostSel || !tableSel) return;
 
-      hostSel.innerHTML = '<option value="">고정석 없음</option>';
+      hostSel.innerHTML = '<option value="">고정 운영자 없음</option>';
       participants.forEach(name => {
         const opt = document.createElement('option');
         opt.value = name;
@@ -589,7 +591,7 @@
         }
         soundUnlocked = true;
         const btn = $('soundToggle');
-        btn.textContent = '알람 소리 켜짐';
+        btn.textContent = '알림 켜짐';
         btn.classList.add('active');
         return true;
       } catch {
@@ -802,7 +804,7 @@
 
       if (!timerActive || (!moveEndsAt && !sessionEndsAt)) {
         timerCard.classList.remove('soon');
-        labelEl.textContent = '남은 시간';
+        labelEl.textContent = '다음 로테이션까지 남은 시간';
         clockEl.textContent = '--:--';
         statusEl.textContent = '세션이 시작되면 카운트다운이 표시됩니다.';
         return;
@@ -821,7 +823,7 @@
         if (lastMovePhaseEndsAt !== moveEndsAt) {
           lastMovePhaseEndsAt = moveEndsAt;
           playWarnSound();
-          showNotice('배정된 자리로 이동해 주세요! 곧이어 새로운 세션이 시작됩니다.', {
+          showNotice('1분 동안 자리 이동해 주세요.', {
             warn: true,
             duration: 7000
           });
@@ -850,7 +852,7 @@
         }
       } else if (totalSec > 60) {
         timerCard.classList.remove('soon');
-        statusEl.textContent = `실제 세션 진행 중 (${sessionMinutes}분) · 실시간 동기화 중`;
+        statusEl.textContent = `세션 진행 중 (${sessionMinutes}분) · 실시간 동기화 중`;
       }
 
       if (ms === 0 && lastEndAlert !== targetEnd) {
@@ -894,6 +896,7 @@
         const s = await request(path, 'POST', body);
         lastRevision = s.revision;
         render(s);
+        $('adminMsg').textContent = '카운트다운을 시작합니다.';
         return s;
       } catch (e) {
         $('adminMsg').textContent = e.message;
@@ -1046,7 +1049,8 @@
         render(merged);
         tick();
         $('adminMsg').textContent = fixedHostConfig.name
-          : `자리 추첨 및 타이머`;
+          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 추첨 및 타이머를 시작했습니다.`
+          : `자리 추첨 및 타이머를 시작했습니다.`;
       } catch (e) {
         $('adminMsg').textContent = e.message;
         if (e.message.includes('인증')) logout();
