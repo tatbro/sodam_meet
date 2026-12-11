@@ -1,0 +1,289 @@
+const crypto = require('crypto');
+const { Redis } = require('@upstash/redis');
+
+const STATE_KEY = 'sodam_meet:state:v1';
+
+const redis =
+  process.env.UPSTASH_REDIS_REST_URL && process.env.UPSTASH_REDIS_REST_TOKEN
+    ? new Redis({
+        url: process.env.UPSTASH_REDIS_REST_URL,
+        token: process.env.UPSTASH_REDIS_REST_TOKEN
+      })
+    : null;
+
+function defaultState() {
+  return {
+    revision: 1,
+    interval: 30,
+    running: false,
+    endsAt: null,
+    tableCount: 2,
+    seatCounts: [4, 4],
+    participants: [],
+    groups: []
+  };
+}
+
+function normalizeSeatCounts(tableCount, rawSeats) {
+  const count = Math.max(1, Math.min(30, Number(tableCount) || 1));
+  const list = Array.isArray(rawSeats) ? rawSeats : [];
+  const normalized = [];
+  for (let i = 0; i < count; i++) {
+    const n = Number(list[i]);
+    normalized.push(Number.isInteger(n) && n >= 1 && n <= 50 ? n : 4);
+  }
+  return normalized;
+}
+
+function getSecret() {
+  return (
+    process.env.ADMIN_TOKEN_SECRET ||
+    crypto
+      .createHash('sha256')
+      .update(process.env.ADMIN_PASSWORD || 'change-me')
+      .digest('hex')
+  );
+}
+
+function signToken() {
+  const exp = Date.now() + 1000 * 60 * 60 * 12; // 12시간 유효
+  const payload = Buffer.from(JSON.stringify({ role: 'admin', exp })).toString('base64url');
+  const sig = crypto.createHmac('sha256', getSecret()).update(payload).digest('base64url');
+  return `${payload}.${sig}`;
+}
+
+function verifyToken(authHeader) {
+  if (!authHeader || !authHeader.startsWith('Bearer ')) return false;
+  const token = authHeader.slice(7).trim();
+  const parts = token.split('.');
+  if (parts.length !== 2) return false;
+  const [payload, sig] = parts;
+  const expected = crypto.createHmac('sha256', getSecret()).update(payload).digest('base64url');
+  const a = Buffer.from(sig);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return false;
+
+  try {
+    const data = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return data.role === 'admin' && typeof data.exp === 'number' && data.exp > Date.now();
+  } catch {
+    return false;
+  }
+}
+
+async function loadState() {
+  if (!redis) {
+    throw new Error('Upstash Redis 환경변수가 설정되지 않았습니다.');
+  }
+  const saved = await redis.get(STATE_KEY);
+  const base = defaultState();
+  if (!saved || typeof saved !== 'object') return base;
+
+  const tableCount = Math.max(1, Math.min(30, Number(saved.tableCount) || base.tableCount));
+  const seatCounts = normalizeSeatCounts(tableCount, saved.seatCounts);
+
+  return {
+    ...base,
+    ...saved,
+    tableCount,
+    seatCounts,
+    participants: Array.isArray(saved.participants) ? saved.participants : [],
+    groups: Array.isArray(saved.groups) ? saved.groups : []
+  };
+}
+
+async function saveState(next) {
+  next.revision = (Number(next.revision) || 0) + 1;
+  await redis.set(STATE_KEY, next);
+  return next;
+}
+
+function shuffleArray(arr) {
+  const copy = [...arr];
+  for (let i = copy.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
+function buildSeating(participants, tableCount, seatCounts) {
+  const shuffled = shuffleArray(participants);
+  const seats = normalizeSeatCounts(tableCount, seatCounts);
+  const groups = [];
+  let cursor = 0;
+
+  for (let i = 0; i < seats.length; i++) {
+    const capacity = seats[i];
+    const members = shuffled.slice(cursor, cursor + capacity);
+    cursor += capacity;
+    groups.push({
+      name: `${i + 1}번 테이블`,
+      capacity,
+      members
+    });
+  }
+
+  // 모든 테이블 좌석 수를 초과한 인원이 있다면 마지막 테이블에 이어 배치
+  if (cursor < shuffled.length && groups.length > 0) {
+    groups[groups.length - 1].members.push(...shuffled.slice(cursor));
+  }
+
+  return groups;
+}
+
+function parseBody(req) {
+  if (!req.body) return {};
+  if (typeof req.body === 'string') {
+    try {
+      return JSON.parse(req.body);
+    } catch {
+      return {};
+    }
+  }
+  return req.body;
+}
+
+function getRoute(req) {
+  const url = new URL(req.url, 'http://localhost');
+  const pathname = url.pathname;
+  if (pathname === '/api/state') return '/state';
+  return pathname.replace(/^\/api/, '') || '/state';
+}
+
+module.exports = async function handler(req, res) {
+  res.setHeader('Cache-Control', 'no-store');
+
+  const route = getRoute(req);
+
+  try {
+    if (req.method === 'GET' && route === '/state') {
+      const state = await loadState();
+      return res.status(200).json(state);
+    }
+
+    if (req.method === 'POST' && route === '/login') {
+      const adminPassword = process.env.ADMIN_PASSWORD;
+      if (!adminPassword) {
+        return res.status(500).json({ error: '서버에 ADMIN_PASSWORD 환경변수가 설정되지 않았습니다.' });
+      }
+      const { password } = parseBody(req);
+      if (typeof password !== 'string' || password !== adminPassword) {
+        return res.status(401).json({ error: '비밀번호가 올바르지 않습니다.' });
+      }
+      return res.status(200).json({ token: signToken() });
+    }
+
+    // 아래의 모든 쓰기/관리 요청은 유효한 운영자 토큰이 있어야만 실행됩니다.
+    if (req.method === 'POST') {
+      if (!verifyToken(req.headers.authorization)) {
+        return res.status(401).json({ error: '운영자 인증이 필요합니다. 다시 로그인해 주세요.' });
+      }
+
+      const current = await loadState();
+      const body = parseBody(req);
+
+      if (route === '/tables') {
+        const tableCount = Number(body.tableCount);
+        if (!Number.isInteger(tableCount) || tableCount < 1 || tableCount > 30) {
+          return res.status(400).json({ error: '테이블 수는 1~30 사이 정수로 입력해 주세요.' });
+        }
+        const seatCounts = normalizeSeatCounts(tableCount, body.seatCounts ?? current.seatCounts);
+        const updated = await saveState({
+          ...current,
+          tableCount,
+          seatCounts
+        });
+        return res.status(200).json(updated);
+      }
+
+      if (route === '/interval') {
+        const interval = Number(body.interval);
+        if (!Number.isInteger(interval) || interval < 1 || interval > 600) {
+          return res.status(400).json({ error: '시간은 1~600분 사이로 입력해 주세요.' });
+        }
+        const updated = await saveState({
+          ...current,
+          interval
+        });
+        return res.status(200).json(updated);
+      }
+
+      if (route === '/start') {
+        const minutes = Number(body.interval) || current.interval || 30;
+        const updated = await saveState({
+          ...current,
+          interval: minutes,
+          running: true,
+          endsAt: Date.now() + minutes * 60 * 1000
+        });
+        return res.status(200).json(updated);
+      }
+
+      if (route === '/stop') {
+        const updated = await saveState({
+          ...current,
+          running: false,
+          endsAt: null
+        });
+        return res.status(200).json(updated);
+      }
+
+      if (route === '/participant/add') {
+        const name = String(body.name || '').trim();
+        if (!name) {
+          return res.status(400).json({ error: '참석자 이름을 입력해 주세요.' });
+        }
+        const updated = await saveState({
+          ...current,
+          participants: [...current.participants, name]
+        });
+        return res.status(200).json(updated);
+      }
+
+      if (route === '/participant/remove') {
+        const idx = Number(body.index);
+        if (!Number.isInteger(idx) || idx < 0 || idx >= current.participants.length) {
+          return res.status(400).json({ error: '삭제할 참석자를 찾을 수 없습니다.' });
+        }
+        const nextParticipants = current.participants.filter((_, i) => i !== idx);
+        const updated = await saveState({
+          ...current,
+          participants: nextParticipants
+        });
+        return res.status(200).json(updated);
+      }
+
+      if (route === '/participants/clear') {
+        const updated = await saveState({
+          ...current,
+          participants: [],
+          groups: []
+        });
+        return res.status(200).json(updated);
+      }
+
+      if (route === '/shuffle') {
+        if (!current.participants.length) {
+          return res.status(400).json({ error: '먼저 참석자를 추가해 주세요.' });
+        }
+        const groups = buildSeating(
+          current.participants,
+          current.tableCount,
+          current.seatCounts
+        );
+        const updated = await saveState({
+          ...current,
+          groups
+        });
+        return res.status(200).json(updated);
+      }
+
+      return res.status(404).json({ error: '알 수 없는 요청 경로입니다.' });
+    }
+
+    return res.status(405).json({ error: '허용되지 않은 메서드입니다.' });
+  } catch (err) {
+    return res.status(500).json({ error: err.message || '서버 오류가 발생했습니다.' });
+  }
+};
