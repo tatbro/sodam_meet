@@ -7,14 +7,14 @@
   <title>소담여정 모임</title>
   <style>
     :root {
-      --ink: #292820;
-      --muted: #777568;
+      --ink: #22211a;
+      --muted: #666458;
       --paper: #f7f4ee;
       --card: #fffefa;
-      --line: #e8e2d7;
-      --green: #536b54;
-      --green2: #e9efe7;
-      --gold: #b18b53;
+      --line: #e2dbd0;
+      --green: #4c644d;
+      --green2: #e6ede4;
+      --gold: #a67f47;
       --warn: #b86b28;
       --warn-bg: #fff4e6;
       --warn-line: #f0c996;
@@ -24,13 +24,16 @@
       margin: 0;
       background: var(--paper);
       color: var(--ink);
+      font-size: 17px;
+      font-weight: 500;
+      line-height: 1.5;
       font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
     }
     .wrap { max-width: 760px; margin: auto; padding: 28px 18px 60px; }
     .head { text-align: center; padding: 20px 0 24px; }
-    .eyebrow { font-size: 12px; letter-spacing: .18em; color: var(--gold); }
-    h1 { font-size: 30px; margin: 8px 0 6px; letter-spacing: -.04em; }
-    .sub { font-size: 13px; color: var(--muted); }
+    .eyebrow { font-size: 14px; font-weight: 700; letter-spacing: .16em; color: var(--gold); }
+    h1 { font-size: 34px; font-weight: 800; margin: 8px 0 8px; letter-spacing: -.04em; }
+    .sub { font-size: 15px; font-weight: 600; color: var(--muted); }
 
     .notice-banner {
       display: none;
@@ -38,13 +41,13 @@
       justify-content: space-between;
       gap: 10px;
       background: var(--card);
-      border: 1px solid var(--gold);
-      border-left: 5px solid var(--gold);
+      border: 1.5px solid var(--gold);
+      border-left: 6px solid var(--gold);
       border-radius: 16px;
-      padding: 13px 16px;
-      margin-bottom: 14px;
-      font-size: 14px;
-      font-weight: 600;
+      padding: 15px 18px;
+      margin-bottom: 16px;
+      font-size: 16px;
+      font-weight: 700;
       box-shadow: 0 8px 20px #2928200d;
     }
     .notice-banner.show { display: flex; }
@@ -58,7 +61,8 @@
       background: none !important;
       color: inherit !important;
       padding: 2px 6px !important;
-      font-size: 18px;
+      font-size: 20px;
+      font-weight: 700;
       line-height: 1;
     }
 
@@ -66,7 +70,7 @@
       background: var(--green);
       color: #fff;
       border-radius: 24px;
-      padding: 22px 24px 24px;
+      padding: 24px 24px 26px;
       text-align: center;
       box-shadow: 0 12px 30px #536b5420;
       transition: background .25s ease, box-shadow .25s ease;
@@ -81,48 +85,48 @@
       align-items: center;
       gap: 10px;
       flex-wrap: wrap;
-      margin-bottom: 4px;
+      margin-bottom: 6px;
     }
-    .timer small { opacity: .9; }
+    .timer small { font-size: 15px; font-weight: 600; opacity: .95; }
     .sound-btn {
-      background: rgba(255, 255, 255, 0.2) !important;
+      background: rgba(255, 255, 255, 0.22) !important;
       color: #fff !important;
-      border: 1px solid rgba(255, 255, 255, 0.35) !important;
+      border: 1.5px solid rgba(255, 255, 255, 0.4) !important;
       border-radius: 999px !important;
-      padding: 5px 11px !important;
-      font-size: 12px !important;
-      font-weight: 600 !important;
+      padding: 6px 13px !important;
+      font-size: 13px !important;
+      font-weight: 700 !important;
     }
     .sound-btn.active {
       background: #fff !important;
       color: var(--green) !important;
     }
     .time {
-      font-size: clamp(48px, 13vw, 76px);
-      font-weight: 750;
+      font-size: clamp(54px, 14vw, 82px);
+      font-weight: 800;
       letter-spacing: .04em;
       font-variant-numeric: tabular-nums;
       margin: 4px 0;
     }
-    .status { font-size: 13px; opacity: .92; min-height: 19px; }
+    .status { font-size: 15px; font-weight: 600; opacity: .95; min-height: 22px; }
 
     .panel {
       background: var(--card);
-      border: 1px solid var(--line);
+      border: 1.5px solid var(--line);
       border-radius: 20px;
-      padding: 20px;
-      margin-top: 16px;
+      padding: 22px;
+      margin-top: 18px;
     }
-    .panel h2 { font-size: 17px; margin: 0 0 14px; }
+    .panel h2 { font-size: 19px; font-weight: 800; margin: 0 0 16px; }
     .tables {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-      gap: 12px;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
     }
     .table {
-      border: 1px solid var(--line);
-      border-radius: 15px;
-      padding: 15px;
+      border: 1.5px solid var(--line);
+      border-radius: 16px;
+      padding: 17px;
       background: #fff;
       transition: border-color .25s ease, background .25s ease;
     }
@@ -135,25 +139,27 @@
       justify-content: space-between;
       align-items: center;
       gap: 8px;
-      margin-bottom: 10px;
+      margin-bottom: 12px;
     }
-    .table h3 { margin: 0; font-size: 14px; color: var(--green); }
+    .table h3 { margin: 0; font-size: 17px; font-weight: 800; color: var(--green); }
     .seat-badge {
-      font-size: 11px;
+      font-size: 13px;
+      font-weight: 700;
       color: var(--muted);
       background: var(--paper);
-      padding: 3px 8px;
+      padding: 4px 10px;
       border-radius: 999px;
     }
-    .names { font-size: 15px; line-height: 1.9; white-space: pre-wrap; }
-    .empty { text-align: center; color: var(--muted); padding: 26px 8px; }
-    .note { text-align: center; color: var(--muted); font-size: 12px; margin: 15px 0; }
+    .names { font-size: 18px; font-weight: 650; line-height: 1.9; white-space: pre-wrap; }
+    .empty { text-align: center; font-size: 16px; font-weight: 600; color: var(--muted); padding: 28px 8px; }
+    .note { text-align: center; color: var(--muted); font-size: 14px; font-weight: 600; margin: 18px 0; }
     .admin-link {
       display: block;
       text-align: center;
       margin: 28px auto 0;
-      color: #938d7f;
-      font-size: 12px;
+      color: #857f72;
+      font-size: 14px;
+      font-weight: 600;
       text-decoration: underline;
       background: none;
       border: 0;
@@ -161,90 +167,95 @@
     }
     .admin { display: none; }
     .admin.show { display: block; }
-    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
     .row > * { flex: 1; min-width: 140px; }
     .field, button {
       font: inherit;
-      border-radius: 11px;
-      padding: 12px;
-      border: 1px solid var(--line);
+      font-size: 16px;
+      border-radius: 12px;
+      padding: 13px 14px;
+      border: 1.5px solid var(--line);
     }
-    .field { background: #fff; min-width: 0; width: 100%; }
+    .field { background: #fff; font-weight: 600; min-width: 0; width: 100%; }
     button {
       background: var(--green);
       color: #fff;
       border: 0;
-      font-weight: 650;
+      font-weight: 700;
       cursor: pointer;
     }
     button.secondary { background: var(--green2); color: var(--green); }
     button.danger { background: #f5e9e5; color: #8c4636; }
     .seat-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
-      gap: 8px;
-      margin-top: 10px;
+      grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+      gap: 10px;
+      margin-top: 12px;
     }
     .seat-item {
-      border: 1px solid var(--line);
+      border: 1.5px solid var(--line);
       background: var(--paper);
       border-radius: 12px;
-      padding: 10px;
+      padding: 12px;
     }
     .seat-item label {
       display: block;
-      font-size: 11px;
+      font-size: 13px;
+      font-weight: 700;
       color: var(--muted);
-      margin-bottom: 5px;
+      margin-bottom: 6px;
     }
     .fixed-box {
-      border: 1px solid var(--line);
+      border: 1.5px solid var(--line);
       background: var(--paper);
       border-radius: 14px;
-      padding: 12px;
-      margin-bottom: 12px;
+      padding: 14px;
+      margin-bottom: 14px;
     }
-    .people { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0; }
+    .people { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
     .person {
       display: inline-flex;
       align-items: center;
       background: #f1eee7;
       border-radius: 30px;
-      padding: 7px 11px;
-      font-size: 13px;
+      padding: 8px 13px;
+      font-size: 15px;
+      font-weight: 650;
     }
     .person.fixed {
       background: var(--green2);
       color: var(--green);
-      font-weight: 600;
-      border: 1px solid #c9d8c8;
+      font-weight: 700;
+      border: 1.5px solid #c9d8c8;
     }
     .person button {
-      padding: 0 0 0 7px;
+      padding: 0 0 0 8px;
       background: none;
       color: #8c6a5b;
-      font-size: 16px;
+      font-size: 18px;
+      font-weight: 700;
       line-height: 1;
     }
-    .msg { font-size: 12px; color: var(--muted); margin-top: 8px; min-height: 18px; }
+    .msg { font-size: 14px; font-weight: 600; color: var(--muted); margin-top: 10px; min-height: 20px; }
     .hidden { display: none !important; }
     .adminbar {
       display: flex;
       justify-content: space-between;
       align-items: center;
-      margin-bottom: 14px;
+      margin-bottom: 16px;
     }
     .adminbar h2 { margin: 0; }
-    .divider { height: 1px; background: var(--line); margin: 18px 0; }
-    .label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 7px; }
+    .divider { height: 1px; background: var(--line); margin: 20px 0; }
+    .label { font-size: 14px; font-weight: 700; color: var(--muted); display: block; margin-bottom: 8px; }
     .inline { display: flex; gap: 8px; }
     .inline > * { min-width: 0; flex: 1; }
     .inline > button { flex: 0 0 auto; }
     .pill {
-      font-size: 11px;
+      font-size: 13px;
+      font-weight: 700;
       color: var(--green);
       background: var(--green2);
-      padding: 5px 9px;
+      padding: 6px 11px;
       border-radius: 20px;
     }
   </style>
@@ -278,7 +289,7 @@
       </div>
     </section>
 
-    <p class="note">배치는 랜덤이며 자동으로 업데이트됩니다.</p>
+    <p class="note">배치는 랜덤이며, 자동으로 업데이트됩니다.</p>
 
     <button class="admin-link" id="adminEntry" type="button">운영자 관리</button>
 
@@ -294,17 +305,17 @@
           <input class="field" id="password" type="password" placeholder="비밀번호 입력">
           <button id="login" type="button">로그인</button>
         </div>
-        <div class="msg" id="loginMsg">비밀번호를 입력하세요.</div>
+        <div class="msg" id="loginMsg">Vercel 환경변수 ADMIN_PASSWORD에 설정한 비밀번호를 입력하세요.</div>
       </div>
 
       <div id="controls" class="hidden">
         <h2>테이블 및 자릿수 설정</h2>
         <div class="inline">
           <input class="field" id="tableCountInput" type="number" min="1" max="30" placeholder="테이블 수 (예: 3)">
-          <button class="secondary" id="buildSeatInputs" type="button">테이블 만들기</button>
+          <button class="secondary" id="buildSeatInputs" type="button">자릿수 칸 만들기</button>
         </div>
         <div id="seatInputs" class="seat-grid"></div>
-        <div class="row" style="margin-top:10px">
+        <div class="row" style="margin-top:12px">
           <button class="secondary" id="saveTables" type="button">테이블·자릿수 저장</button>
         </div>
 
@@ -315,7 +326,7 @@
           <label class="label" for="customInterval">로테이션 시간 직접 입력 (분)</label>
           <input class="field" id="customInterval" type="number" min="1" max="600" placeholder="예: 25">
         </div>
-        <div class="row" style="margin-top:10px">
+        <div class="row" style="margin-top:12px">
           <button class="secondary" id="applyInterval" type="button">시간 적용</button>
           <button id="startTimer" type="button">타이머 시작 / 초기화</button>
           <button class="danger" id="stopTimer" type="button">타이머 정지</button>
@@ -325,7 +336,7 @@
 
         <h2>참석자 명단 및 고정 테이블</h2>
         <div class="fixed-box">
-          <label class="label">고정 테이블 운영자 설정 (랜덤 배치 시 이동하지 않음)</label>
+          <label class="label">고정 테이블 운영자 설정 (자리 추첨 시 이동하지 않음)</label>
           <div class="row">
             <div>
               <select class="field" id="fixedHostSelect">
@@ -347,7 +358,7 @@
         </div>
         <div id="people" class="people"></div>
         <div class="row">
-          <button id="shuffle" type="button">랜덤 배치 실행</button>
+          <button id="shuffle" type="button">자리 추첨 실행</button>
           <button class="danger" id="clearPeople" type="button">명단 비우기</button>
         </div>
 
@@ -425,7 +436,7 @@
 
       $('fixedHostInfo').textContent = fixedHostConfig.name
         ? `고정 중: ${fixedHostConfig.name} → ${fixedHostConfig.tableIndex + 1}번 테이블`
-        : '고정 운영자가 설정되지 않았습니다. 모두 랜덤 배치됩니다.';
+        : '고정 운영자가 설정되지 않았습니다. 모두 무작위 추첨으로 배치됩니다.';
     }
 
     function buildFixedAwareGroups(s) {
@@ -897,8 +908,8 @@
         lastRevision = s.revision;
         render(s);
         $('adminMsg').textContent = fixedHostConfig.name
-          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 나머지 인원을 배치했습니다.`
-          : '랜덤 배치가 완료되었습니다.';
+          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 나머지 인원을 무작위 추첨했습니다.`
+          : '무작위 추첨이 완료되었습니다.';
       } catch (e) {
         adminAction('/shuffle');
       }
