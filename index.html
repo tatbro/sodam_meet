@@ -1,0 +1,548 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f7f4ee">
+  <title>소담여정 모임</title>
+  <style>
+    :root {
+      --ink: #292820;
+      --muted: #777568;
+      --paper: #f7f4ee;
+      --card: #fffefa;
+      --line: #e8e2d7;
+      --green: #536b54;
+      --green2: #e9efe7;
+      --gold: #b18b53;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--paper);
+      color: var(--ink);
+      font-family: -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
+    }
+    .wrap { max-width: 760px; margin: auto; padding: 28px 18px 60px; }
+    .head { text-align: center; padding: 20px 0 28px; }
+    .eyebrow { font-size: 12px; letter-spacing: .18em; color: var(--gold); }
+    h1 { font-size: 30px; margin: 8px 0 6px; letter-spacing: -.04em; }
+    .sub { font-size: 13px; color: var(--muted); }
+    .timer {
+      background: var(--green);
+      color: #fff;
+      border-radius: 24px;
+      padding: 24px;
+      text-align: center;
+      box-shadow: 0 12px 30px #536b5420;
+    }
+    .timer small { opacity: .85; }
+    .time {
+      font-size: clamp(48px, 13vw, 76px);
+      font-weight: 750;
+      letter-spacing: .04em;
+      font-variant-numeric: tabular-nums;
+      margin: 4px 0;
+    }
+    .status { font-size: 12px; opacity: .88; }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 20px;
+      padding: 20px;
+      margin-top: 16px;
+    }
+    .panel h2 { font-size: 17px; margin: 0 0 14px; }
+    .tables {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 12px;
+    }
+    .table {
+      border: 1px solid var(--line);
+      border-radius: 15px;
+      padding: 15px;
+      background: #fff;
+    }
+    .table-head {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .table h3 { margin: 0; font-size: 14px; color: var(--green); }
+    .seat-badge {
+      font-size: 11px;
+      color: var(--muted);
+      background: var(--paper);
+      padding: 3px 8px;
+      border-radius: 999px;
+    }
+    .names { font-size: 15px; line-height: 1.9; white-space: pre-wrap; }
+    .empty { text-align: center; color: var(--muted); padding: 26px 8px; }
+    .note { text-align: center; color: var(--muted); font-size: 12px; margin: 15px 0; }
+    .admin-link {
+      display: block;
+      text-align: center;
+      margin: 28px auto 0;
+      color: #938d7f;
+      font-size: 12px;
+      text-decoration: underline;
+      background: none;
+      border: 0;
+      cursor: pointer;
+    }
+    .admin { display: none; }
+    .admin.show { display: block; }
+    .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+    .row > * { flex: 1; min-width: 140px; }
+    .field, button {
+      font: inherit;
+      border-radius: 11px;
+      padding: 12px;
+      border: 1px solid var(--line);
+    }
+    .field { background: #fff; min-width: 0; width: 100%; }
+    button {
+      background: var(--green);
+      color: #fff;
+      border: 0;
+      font-weight: 650;
+      cursor: pointer;
+    }
+    button.secondary { background: var(--green2); color: var(--green); }
+    button.danger { background: #f5e9e5; color: #8c4636; }
+    .seat-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+      gap: 8px;
+      margin-top: 10px;
+    }
+    .seat-item {
+      border: 1px solid var(--line);
+      background: var(--paper);
+      border-radius: 12px;
+      padding: 10px;
+    }
+    .seat-item label {
+      display: block;
+      font-size: 11px;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .people { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0; }
+    .person {
+      display: inline-flex;
+      align-items: center;
+      background: #f1eee7;
+      border-radius: 30px;
+      padding: 7px 11px;
+      font-size: 13px;
+    }
+    .person button {
+      padding: 0 0 0 7px;
+      background: none;
+      color: #8c6a5b;
+      font-size: 16px;
+      line-height: 1;
+    }
+    .msg { font-size: 12px; color: var(--muted); margin-top: 8px; min-height: 18px; }
+    .hidden { display: none !important; }
+    .adminbar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .adminbar h2 { margin: 0; }
+    .divider { height: 1px; background: var(--line); margin: 18px 0; }
+    .label { font-size: 12px; color: var(--muted); display: block; margin-bottom: 7px; }
+    .inline { display: flex; gap: 8px; }
+    .inline > * { min-width: 0; flex: 1; }
+    .inline > button { flex: 0 0 auto; }
+    .pill {
+      font-size: 11px;
+      color: var(--green);
+      background: var(--green2);
+      padding: 5px 9px;
+      border-radius: 20px;
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <header class="head">
+      <div class="eyebrow">SODAM YEOJEONG · TOGETHER</div>
+      <h1>소담여정 모임</h1>
+      <div class="sub">함께 나누는 시간, 새로운 만남</div>
+    </header>
+
+    <section class="timer">
+      <small>다음 로테이션까지 남은 시간</small>
+      <div class="time" id="clock">--:--</div>
+      <div class="status" id="timerStatus">운영자가 모임을 시작하면 카운트다운이 표시됩니다.</div>
+    </section>
+
+    <section class="panel">
+      <h2>현재 모임 배치</h2>
+      <div id="tables" class="tables">
+        <div class="empty">아직 배치가 등록되지 않았습니다.</div>
+      </div>
+    </section>
+
+    <p class="note">다음 배치는 운영자가 변경하면 자동으로 업데이트됩니다.</p>
+
+    <button class="admin-link" id="adminEntry" type="button">운영자 관리</button>
+
+    <section class="panel admin" id="adminPanel">
+      <div class="adminbar">
+        <h2>운영자 관리</h2>
+        <span class="pill">운영자 전용</span>
+      </div>
+
+      <div id="loginArea">
+        <label class="label" for="password">운영자 비밀번호</label>
+        <div class="inline">
+          <input class="field" id="password" type="password" placeholder="비밀번호 입력">
+          <button id="login" type="button">로그인</button>
+        </div>
+        <div class="msg" id="loginMsg">Vercel 환경변수 ADMIN_PASSWORD에 설정한 비밀번호를 입력하세요.</div>
+      </div>
+
+      <div id="controls" class="hidden">
+        <h2>테이블 및 자릿수 설정</h2>
+        <div class="inline">
+          <input class="field" id="tableCountInput" type="number" min="1" max="30" placeholder="테이블 수 (예: 3)">
+          <button class="secondary" id="buildSeatInputs" type="button">자릿수 칸 만들기</button>
+        </div>
+        <div id="seatInputs" class="seat-grid"></div>
+        <div class="row" style="margin-top:10px">
+          <button class="secondary" id="saveTables" type="button">테이블·자릿수 저장</button>
+        </div>
+
+        <div class="divider"></div>
+
+        <h2>카운트다운 시간 설정</h2>
+        <div class="row">
+          <div>
+            <label class="label" for="interval">로테이션 간격 (분)</label>
+            <select class="field" id="interval">
+              <option>5</option>
+              <option>10</option>
+              <option>15</option>
+              <option>20</option>
+              <option selected>30</option>
+              <option>40</option>
+              <option>60</option>
+            </select>
+          </div>
+          <div>
+            <label class="label" for="customInterval">직접 입력 (분)</label>
+            <input class="field" id="customInterval" type="number" min="1" max="600" placeholder="예: 25">
+          </div>
+        </div>
+        <div class="row" style="margin-top:10px">
+          <button class="secondary" id="applyInterval" type="button">시간 적용</button>
+          <button id="startTimer" type="button">타이머 시작 / 초기화</button>
+          <button class="danger" id="stopTimer" type="button">타이머 정지</button>
+        </div>
+
+        <div class="divider"></div>
+
+        <h2>참석자 명단</h2>
+        <div class="inline">
+          <input class="field" id="newName" placeholder="참석자 이름">
+          <button id="addName" type="button">추가</button>
+        </div>
+        <div id="people" class="people"></div>
+        <div class="row">
+          <button id="shuffle" type="button">랜덤 배치 실행</button>
+          <button class="danger" id="clearPeople" type="button">명단 비우기</button>
+        </div>
+
+        <div class="msg" id="adminMsg"></div>
+        <div class="divider"></div>
+        <button class="secondary" id="logout" type="button">관리자 로그아웃</button>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const API = '/api';
+    let token = sessionStorage.getItem('sodam_admin_token') || '';
+    let state = null;
+    let lastRevision = 0;
+    let lastEndAlert = null;
+    let draftSeatCounts = [4, 4];
+
+    const $ = id => document.getElementById(id);
+
+    async function request(path, method = 'GET', body = null) {
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = 'Bearer ' + token;
+      const res = await fetch(API + path, {
+        method,
+        headers,
+        body: body ? JSON.stringify(body) : undefined
+      });
+      const data = await res.json().catch(() => ({ error: '응답을 읽을 수 없습니다.' }));
+      if (!res.ok) throw new Error(data.error || '요청에 실패했습니다.');
+      return data;
+    }
+
+    function renderSeatInputs(count, seats) {
+      const safeCount = Math.max(1, Math.min(30, Number(count) || 1));
+      draftSeatCounts = [];
+      for (let i = 0; i < safeCount; i++) {
+        const val = Number(seats?.[i]);
+        draftSeatCounts.push(Number.isInteger(val) && val >= 1 && val <= 50 ? val : 4);
+      }
+
+      const wrap = $('seatInputs');
+      wrap.innerHTML = '';
+      draftSeatCounts.forEach((cap, idx) => {
+        const box = document.createElement('div');
+        box.className = 'seat-item';
+
+        const lbl = document.createElement('label');
+        lbl.textContent = `${idx + 1}번 테이블 자릿수`;
+
+        const inp = document.createElement('input');
+        inp.className = 'field';
+        inp.type = 'number';
+        inp.min = '1';
+        inp.max = '50';
+        inp.value = String(cap);
+        inp.dataset.tableIndex = String(idx);
+        inp.addEventListener('input', () => {
+          const n = Number(inp.value);
+          draftSeatCounts[idx] = Number.isInteger(n) && n >= 1 && n <= 50 ? n : 4;
+        });
+
+        box.append(lbl, inp);
+        wrap.append(box);
+      });
+    }
+
+    function render(s) {
+      state = s;
+      const tablesEl = $('tables');
+      tablesEl.innerHTML = '';
+
+      if (!s.groups || !s.groups.length) {
+        tablesEl.innerHTML = '<div class="empty">아직 배치가 등록되지 않았습니다.</div>';
+      } else {
+        s.groups.forEach((g, i) => {
+          const card = document.createElement('div');
+          card.className = 'table';
+
+          const head = document.createElement('div');
+          head.className = 'table-head';
+
+          const h3 = document.createElement('h3');
+          h3.textContent = g.name || `${i + 1}번 테이블`;
+
+          const badge = document.createElement('span');
+          badge.className = 'seat-badge';
+          const count = (g.members || []).length;
+          badge.textContent = g.capacity ? `${count}/${g.capacity}석` : `${count}명`;
+
+          head.append(h3, badge);
+
+          const names = document.createElement('div');
+          names.className = 'names';
+          names.textContent = (g.members || []).length ? g.members.join(' · ') : '배정된 인원 없음';
+
+          card.append(head, names);
+          tablesEl.append(card);
+        });
+      }
+
+      if ($('controls').classList.contains('hidden')) return;
+
+      $('interval').value = String(s.interval || 30);
+      $('tableCountInput').value = String(s.tableCount || 2);
+      renderSeatInputs(s.tableCount || 2, s.seatCounts || [4, 4]);
+
+      const peopleEl = $('people');
+      peopleEl.innerHTML = '';
+      (s.participants || []).forEach((name, idx) => {
+        const chip = document.createElement('span');
+        chip.className = 'person';
+        chip.append(document.createTextNode(name));
+
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.textContent = '×';
+        delBtn.title = '삭제';
+        delBtn.onclick = () => adminAction('/participant/remove', { index: idx });
+
+        chip.append(delBtn);
+        peopleEl.append(chip);
+      });
+    }
+
+    function tick() {
+      if (!state) return;
+      const clockEl = $('clock');
+      const statusEl = $('timerStatus');
+
+      if (!state.running || !state.endsAt) {
+        clockEl.textContent = '--:--';
+        statusEl.textContent = '운영자가 타이머를 시작하면 카운트다운이 표시됩니다.';
+        return;
+      }
+
+      const ms = Math.max(0, state.endsAt - Date.now());
+      const totalSec = Math.ceil(ms / 1000);
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+
+      clockEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      statusEl.textContent = `로테이션 간격 ${state.interval}분 · 실시간 동기화 중`;
+
+      if (ms === 0 && lastEndAlert !== state.endsAt) {
+        lastEndAlert = state.endsAt;
+        if ('Notification' in window && Notification.permission === 'granted') {
+          new Notification('소담여정 모임', {
+            body: '로테이션 시간이 되었습니다. 새 배치를 확인해 주세요.'
+          });
+        }
+      }
+    }
+
+    async function refresh() {
+      try {
+        const s = await request('/state');
+        if (!state || s.revision !== lastRevision) {
+          lastRevision = s.revision;
+          render(s);
+        } else {
+          state = s;
+        }
+      } catch {
+        $('timerStatus').textContent = '서버 연결을 확인하고 있습니다.';
+      }
+    }
+
+    async function adminAction(path, body = {}) {
+      try {
+        const s = await request(path, 'POST', body);
+        lastRevision = s.revision;
+        render(s);
+        $('adminMsg').textContent = '저장되었습니다.';
+      } catch (e) {
+        $('adminMsg').textContent = e.message;
+        if (e.message.includes('인증')) logout();
+      }
+    }
+
+    function logout() {
+      token = '';
+      sessionStorage.removeItem('sodam_admin_token');
+      $('controls').classList.add('hidden');
+      $('loginArea').classList.remove('hidden');
+    }
+
+    $('adminEntry').onclick = () => {
+      $('adminPanel').classList.toggle('show');
+      if (token) {
+        $('loginArea').classList.add('hidden');
+        $('controls').classList.remove('hidden');
+        if (state) render(state);
+      }
+    };
+
+    $('login').onclick = async () => {
+      try {
+        const d = await request('/login', 'POST', { password: $('password').value });
+        token = d.token;
+        sessionStorage.setItem('sodam_admin_token', token);
+        $('password').value = '';
+        $('loginArea').classList.add('hidden');
+        $('controls').classList.remove('hidden');
+        await refresh();
+        if (state) render(state);
+        $('adminMsg').textContent = '관리자 로그인되었습니다.';
+      } catch (e) {
+        $('loginMsg').textContent = e.message;
+      }
+    };
+
+    $('password').addEventListener('keydown', e => {
+      if (e.key === 'Enter') $('login').click();
+    });
+
+    $('logout').onclick = logout;
+
+    $('buildSeatInputs').onclick = () => {
+      const count = Number($('tableCountInput').value);
+      if (!Number.isInteger(count) || count < 1 || count > 30) {
+        $('adminMsg').textContent = '테이블 수는 1~30 사이로 입력해 주세요.';
+        return;
+      }
+      renderSeatInputs(count, draftSeatCounts);
+      $('adminMsg').textContent = `${count}개 테이블의 자릿수 입력칸을 만들었습니다. '테이블·자릿수 저장'을 눌러 반영하세요.`;
+    };
+
+    $('saveTables').onclick = () => {
+      const count = Number($('tableCountInput').value);
+      if (!Number.isInteger(count) || count < 1 || count > 30) {
+        $('adminMsg').textContent = '테이블 수는 1~30 사이로 입력해 주세요.';
+        return;
+      }
+      const inputs = [...$('seatInputs').querySelectorAll('input')];
+      const seatCounts = [];
+      for (let i = 0; i < count; i++) {
+        const val = Number(inputs[i]?.value);
+        if (!Number.isInteger(val) || val < 1 || val > 50) {
+          $('adminMsg').textContent = `${i + 1}번 테이블 자릿수는 1~50 사이로 입력해 주세요.`;
+          return;
+        }
+        seatCounts.push(val);
+      }
+      adminAction('/tables', { tableCount: count, seatCounts });
+    };
+
+    $('applyInterval').onclick = () => {
+      const n = Number($('customInterval').value || $('interval').value);
+      if (!Number.isInteger(n) || n < 1 || n > 600) {
+        $('adminMsg').textContent = '1~600분 사이로 입력해 주세요.';
+        return;
+      }
+      adminAction('/interval', { interval: n });
+    };
+
+    $('startTimer').onclick = () => {
+      const n = Number($('customInterval').value || $('interval').value) || state?.interval || 30;
+      adminAction('/start', { interval: n });
+    };
+
+    $('stopTimer').onclick = () => adminAction('/stop');
+
+    $('addName').onclick = () => {
+      const name = $('newName').value.trim();
+      if (!name) return;
+      adminAction('/participant/add', { name });
+      $('newName').value = '';
+    };
+
+    $('newName').addEventListener('keydown', e => {
+      if (e.key === 'Enter') $('addName').click();
+    });
+
+    $('shuffle').onclick = () => adminAction('/shuffle');
+
+    $('clearPeople').onclick = () => {
+      if (confirm('참석자 명단을 모두 비울까요?')) {
+        adminAction('/participants/clear');
+      }
+    };
+
+    refresh();
+    setInterval(refresh, 3000);
+    setInterval(tick, 250);
+  </script>
+</body>
+</html>
