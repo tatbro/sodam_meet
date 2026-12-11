@@ -197,6 +197,13 @@
       color: var(--muted);
       margin-bottom: 5px;
     }
+    .fixed-box {
+      border: 1px solid var(--line);
+      background: var(--paper);
+      border-radius: 14px;
+      padding: 12px;
+      margin-bottom: 12px;
+    }
     .people { display: flex; flex-wrap: wrap; gap: 7px; margin: 12px 0; }
     .person {
       display: inline-flex;
@@ -205,6 +212,12 @@
       border-radius: 30px;
       padding: 7px 11px;
       font-size: 13px;
+    }
+    .person.fixed {
+      background: var(--green2);
+      color: var(--green);
+      font-weight: 600;
+      border: 1px solid #c9d8c8;
     }
     .person button {
       padding: 0 0 0 7px;
@@ -298,23 +311,9 @@
         <div class="divider"></div>
 
         <h2>카운트다운 시간 설정</h2>
-        <div class="row">
-          <div>
-            <label class="label" for="interval">로테이션 간격 (분)</label>
-            <select class="field" id="interval">
-              <option>5</option>
-              <option>10</option>
-              <option>15</option>
-              <option>20</option>
-              <option selected>30</option>
-              <option>40</option>
-              <option>60</option>
-            </select>
-          </div>
-          <div>
-            <label class="label" for="customInterval">직접 입력 (분)</label>
-            <input class="field" id="customInterval" type="number" min="1" max="600" placeholder="예: 25">
-          </div>
+        <div>
+          <label class="label" for="customInterval">로테이션 시간 직접 입력 (분)</label>
+          <input class="field" id="customInterval" type="number" min="1" max="600" placeholder="예: 25">
         </div>
         <div class="row" style="margin-top:10px">
           <button class="secondary" id="applyInterval" type="button">시간 적용</button>
@@ -324,7 +323,24 @@
 
         <div class="divider"></div>
 
-        <h2>참석자 명단</h2>
+        <h2>참석자 명단 및 고정 테이블</h2>
+        <div class="fixed-box">
+          <label class="label">고정 테이블 운영자 설정 (랜덤 배치 시 이동하지 않음)</label>
+          <div class="row">
+            <div>
+              <select class="field" id="fixedHostSelect">
+                <option value="">고정 운영자 없음</option>
+              </select>
+            </div>
+            <div>
+              <select class="field" id="fixedTableSelect">
+                <option value="0">1번 테이블</option>
+              </select>
+            </div>
+          </div>
+          <div class="msg" id="fixedHostInfo">참석자 명단에 운영자 이름을 먼저 추가한 뒤 선택해 주세요.</div>
+        </div>
+
         <div class="inline">
           <input class="field" id="newName" placeholder="참석자 이름">
           <button id="addName" type="button">추가</button>
@@ -344,6 +360,7 @@
 
   <script>
     const API = '/api';
+    const FIXED_HOST_KEY = 'sodam_fixed_host_v1';
     let token = sessionStorage.getItem('sodam_admin_token') || '';
     let state = null;
     let lastRevision = 0;
@@ -355,7 +372,110 @@
     let soundUnlocked = false;
     let draftSeatCounts = [4, 4];
 
+    let fixedHostConfig = (() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(FIXED_HOST_KEY) || 'null');
+        if (saved && typeof saved.name === 'string') {
+          return { name: saved.name, tableIndex: Math.max(0, Number(saved.tableIndex) || 0) };
+        }
+      } catch {}
+      return { name: '', tableIndex: 0 };
+    })();
+
     const $ = id => document.getElementById(id);
+
+    function saveFixedHostConfig() {
+      localStorage.setItem(FIXED_HOST_KEY, JSON.stringify(fixedHostConfig));
+    }
+
+    function syncFixedHostControls(s) {
+      const participants = s?.participants || [];
+      const tableCount = Math.max(1, Number(s?.tableCount || s?.groups?.length || 2));
+
+      if (fixedHostConfig.name && !participants.includes(fixedHostConfig.name)) {
+        fixedHostConfig.name = '';
+        saveFixedHostConfig();
+      }
+      if (fixedHostConfig.tableIndex >= tableCount) {
+        fixedHostConfig.tableIndex = 0;
+        saveFixedHostConfig();
+      }
+
+      const hostSel = $('fixedHostSelect');
+      const tableSel = $('fixedTableSelect');
+      if (!hostSel || !tableSel) return;
+
+      hostSel.innerHTML = '<option value="">고정 운영자 없음</option>';
+      participants.forEach(name => {
+        const opt = document.createElement('option');
+        opt.value = name;
+        opt.textContent = name;
+        if (name === fixedHostConfig.name) opt.selected = true;
+        hostSel.append(opt);
+      });
+
+      tableSel.innerHTML = '';
+      for (let i = 0; i < tableCount; i++) {
+        const opt = document.createElement('option');
+        opt.value = String(i);
+        opt.textContent = `${i + 1}번 테이블`;
+        if (i === fixedHostConfig.tableIndex) opt.selected = true;
+        tableSel.append(opt);
+      }
+
+      $('fixedHostInfo').textContent = fixedHostConfig.name
+        ? `고정 중: ${fixedHostConfig.name} → ${fixedHostConfig.tableIndex + 1}번 테이블`
+        : '고정 운영자가 설정되지 않았습니다. 모두 랜덤 배치됩니다.';
+    }
+
+    function buildFixedAwareGroups(s) {
+      const participants = [...(s?.participants || [])];
+      const tableCount = Math.max(1, Number(s?.tableCount || s?.groups?.length || 2));
+      const seatCounts = Array.from({ length: tableCount }, (_, i) => {
+        const cap = Number(s?.seatCounts?.[i] ?? s?.groups?.[i]?.capacity ?? 4);
+        return Number.isInteger(cap) && cap >= 1 && cap <= 50 ? cap : 4;
+      });
+
+      const groups = Array.from({ length: tableCount }, (_, i) => ({
+        name: s?.groups?.[i]?.name || `${i + 1}번 테이블`,
+        capacity: seatCounts[i],
+        members: []
+      }));
+
+      const fixedName = fixedHostConfig.name && participants.includes(fixedHostConfig.name)
+        ? fixedHostConfig.name
+        : '';
+      const fixedIdx = Math.min(Math.max(0, Number(fixedHostConfig.tableIndex) || 0), tableCount - 1);
+
+      const remaining = [];
+      for (const person of participants) {
+        if (fixedName && person === fixedName && groups[fixedIdx].members.length < groups[fixedIdx].capacity) {
+          groups[fixedIdx].members.push(person);
+        } else {
+          remaining.push(person);
+        }
+      }
+
+      for (let i = remaining.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [remaining[i], remaining[j]] = [remaining[j], remaining[i]];
+      }
+
+      let cursor = 0;
+      for (let i = 0; i < tableCount; i++) {
+        while (groups[i].members.length < groups[i].capacity && cursor < remaining.length) {
+          groups[i].members.push(remaining[cursor++]);
+        }
+      }
+
+      let roundRobinIdx = 0;
+      while (cursor < remaining.length) {
+        groups[roundRobinIdx % tableCount].members.push(remaining[cursor++]);
+        roundRobinIdx++;
+      }
+
+      return groups;
+    }
 
     function showNotice(message, { warn = false, duration = 6000 } = {}) {
       const banner = $('noticeBanner');
@@ -420,9 +540,7 @@
           osc.start(start);
           osc.stop(start + duration + 0.02);
         });
-      } catch {
-        // 오디오 재생 제한 환경 무시
-      }
+      } catch {}
     }
 
     function playWarnSound() {
@@ -434,9 +552,7 @@
       if (navigator.vibrate) {
         try {
           navigator.vibrate([300, 150, 300, 150, 400]);
-        } catch {
-          // 진동 미지원 환경 무시
-        }
+        } catch {}
       }
     }
 
@@ -556,16 +672,22 @@
 
       if ($('controls').classList.contains('hidden')) return;
 
-      $('interval').value = String(s.interval || 30);
+      if (document.activeElement !== $('customInterval')) {
+        $('customInterval').value = String(s.interval || 30);
+      }
       $('tableCountInput').value = String(s.tableCount || 2);
       renderSeatInputs(s.tableCount || 2, s.seatCounts || [4, 4]);
+      syncFixedHostControls(s);
 
       const peopleEl = $('people');
       peopleEl.innerHTML = '';
       (s.participants || []).forEach((name, idx) => {
+        const isFixed = fixedHostConfig.name === name;
         const chip = document.createElement('span');
-        chip.className = 'person';
-        chip.append(document.createTextNode(name));
+        chip.className = isFixed ? 'person fixed' : 'person';
+        chip.append(document.createTextNode(
+          isFixed ? `${name} (고정 ${fixedHostConfig.tableIndex + 1}번)` : name
+        ));
 
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
@@ -628,9 +750,7 @@
             new Notification('소담여정 모임', {
               body: '로테이션 시간이 되었습니다. 새 배치를 확인해 주세요.'
             });
-          } catch {
-            // 알림 생성 제한 환경 무시
-          }
+          } catch {}
         }
       }
     }
@@ -699,6 +819,18 @@
 
     $('logout').onclick = logout;
 
+    $('fixedHostSelect').addEventListener('change', () => {
+      fixedHostConfig.name = $('fixedHostSelect').value;
+      saveFixedHostConfig();
+      if (state) render(state);
+    });
+
+    $('fixedTableSelect').addEventListener('change', () => {
+      fixedHostConfig.tableIndex = Math.max(0, Number($('fixedTableSelect').value) || 0);
+      saveFixedHostConfig();
+      if (state) render(state);
+    });
+
     $('buildSeatInputs').onclick = () => {
       const count = Number($('tableCountInput').value);
       if (!Number.isInteger(count) || count < 1 || count > 30) {
@@ -729,7 +861,7 @@
     };
 
     $('applyInterval').onclick = () => {
-      const n = Number($('customInterval').value || $('interval').value);
+      const n = Number($('customInterval').value);
       if (!Number.isInteger(n) || n < 1 || n > 600) {
         $('adminMsg').textContent = '1~600분 사이로 입력해 주세요.';
         return;
@@ -739,7 +871,8 @@
 
     $('startTimer').onclick = () => {
       unlockAudio();
-      const n = Number($('customInterval').value || $('interval').value) || state?.interval || 30;
+      const raw = Number($('customInterval').value);
+      const n = Number.isInteger(raw) && raw >= 1 && raw <= 600 ? raw : (state?.interval || 30);
       adminAction('/start', { interval: n });
     };
 
@@ -756,7 +889,20 @@
       if (e.key === 'Enter') $('addName').click();
     });
 
-    $('shuffle').onclick = () => adminAction('/shuffle');
+    $('shuffle').onclick = async () => {
+      if (!state) return;
+      const groups = buildFixedAwareGroups(state);
+      try {
+        const s = await request('/shuffle', 'POST', { groups });
+        lastRevision = s.revision;
+        render(s);
+        $('adminMsg').textContent = fixedHostConfig.name
+          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 나머지 인원을 배치했습니다.`
+          : '랜덤 배치가 완료되었습니다.';
+      } catch (e) {
+        adminAction('/shuffle');
+      }
+    };
 
     $('clearPeople').onclick = () => {
       if (confirm('참석자 명단을 모두 비울까요?')) {
