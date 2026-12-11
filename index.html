@@ -285,7 +285,7 @@
 
     <section class="timer" id="timerCard">
       <div class="timer-top">
-        <small id="timerLabel">현재 세션 남은 시간</small>
+        <small id="timerLabel">세션 남은 시간</small>
         <button class="sound-btn" id="soundToggle" type="button">알람 소리 켜기</button>
       </div>
       <div class="time" id="clock">--:--</div>
@@ -293,7 +293,7 @@
     </section>
 
     <section class="panel">
-      <h2>현재 세션 배치</h2>
+      <h2>자리 배치</h2>
       <div id="tables" class="tables">
         <div class="empty">아직 배치가 등록되지 않았습니다.</div>
       </div>
@@ -333,7 +333,7 @@
 
         <h2>세션 시간 설정</h2>
         <div>
-          <label class="label" for="customInterval">세션 시간 입력 (분)</label>
+          <label class="label" for="customInterval">시간 입력 (분)</label>
           <input class="field" id="customInterval" type="number" min="1" max="600" placeholder="예: 25">
         </div>
         <div class="row" style="margin-top:12px">
@@ -834,7 +834,7 @@
       const ms = Math.max(0, targetEnd - now);
       const totalSec = Math.ceil(ms / 1000);
 
-      labelEl.textContent = `현재 세션 카운트다운 (${sessionMinutes}분)`;
+      labelEl.textContent = `세션 카운트다운 (${sessionMinutes}분)`;
       clockEl.textContent = formatClock(ms);
 
       if (totalSec > 0 && totalSec <= 60) {
@@ -1047,7 +1047,7 @@
         render(merged);
         tick();
         $('adminMsg').textContent = fixedHostConfig.name
-          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 세션 $({mins}분)를 시작했습니다.`
+          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 세션 $({mins}분)을 시작했습니다.`
           : `자리 추첨 및 타이머`;
       } catch (e) {
         $('adminMsg').textContent = e.message;
