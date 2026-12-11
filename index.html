@@ -384,11 +384,18 @@
   <script>
     const API = '/api';
     const FIXED_HOST_KEY = 'sodam_fixed_host_v1';
-    const MOVE_SECONDS = 60; // 자리 옮기기 예고 시간 (1분)
+    const MOVE_SECONDS = 60; // 자리 바꾸기 카운트다운 (1분)
 
     let token = sessionStorage.getItem('sodam_admin_token') || '';
     let state = null;
     let lastRevision = 0;
+
+    // 각각 독립적으로 흐르는 타이머 타임스탬프
+    let moveEndsAt = null;
+    let sessionEndsAt = null;
+    let sessionMinutes = 30;
+    let timerActive = false;
+
     let lastEndAlert = null;
     let lastWarnEndsAt = null;
     let lastMovePhaseEndsAt = null;
@@ -409,6 +416,54 @@
     })();
 
     const $ = id => document.getElementById(id);
+
+    function startTwoStageTimer(minutes) {
+      const mins = Math.max(1, Math.min(600, Number(minutes) || 30));
+      const now = Date.now();
+      sessionMinutes = mins;
+      moveEndsAt = now + MOVE_SECONDS * 1000;
+      sessionEndsAt = moveEndsAt + mins * 60 * 1000;
+      timerActive = true;
+      lastMovePhaseEndsAt = null;
+      lastWarnEndsAt = null;
+      lastEndAlert = null;
+    }
+
+    function stopTwoStageTimer() {
+      timerActive = false;
+      moveEndsAt = null;
+      sessionEndsAt = null;
+    }
+
+    function syncTimersFromServerState(s) {
+      if (!s) return;
+      if (typeof s.interval === 'number' && s.interval >= 1) {
+        sessionMinutes = s.interval;
+      }
+
+      if (s.running === false && !timerActive) {
+        stopTwoStageTimer();
+        return;
+      }
+
+      if (typeof s.endsAt === 'number' && s.endsAt > 0) {
+        const totalCycleMs = (sessionMinutes * 60 + MOVE_SECONDS) * 1000;
+        const inferredMoveEnds = s.endsAt - sessionMinutes * 60 * 1000;
+        if (inferredMoveEnds > Date.now() - 5000 && inferredMoveEnds <= Date.now() + MOVE_SECONDS * 1000 + 2000) {
+          moveEndsAt = inferredMoveEnds;
+          sessionEndsAt = s.endsAt;
+          timerActive = true;
+        } else if (s.endsAt > Date.now() - totalCycleMs) {
+          if (!sessionEndsAt || Math.abs(sessionEndsAt - s.endsAt) > 2000) {
+            sessionEndsAt = s.endsAt;
+            if (!moveEndsAt || moveEndsAt >= sessionEndsAt) {
+              moveEndsAt = null;
+            }
+            timerActive = true;
+          }
+        }
+      }
+    }
 
     function saveFixedHostConfig() {
       localStorage.setItem(FIXED_HOST_KEY, JSON.stringify(fixedHostConfig));
@@ -586,7 +641,7 @@
       const ok = unlockAudio();
       if (ok) {
         playChime([659.25, 880], 0.15, 0.12, 0.14);
-        showNotice('알람 소리가 활성화되었습니다. 자리 이동 예고, 1분 전, 종료 시에 알림이 울립니다.', {
+        showNotice('알람 소리가 활성화되었습니다. 자리 바꾸기, 1분 전, 종료 시에 알림이 울립니다.', {
           duration: 3500
         });
       }
@@ -653,12 +708,14 @@
 
     function render(s) {
       state = s;
+      syncTimersFromServerState(s);
+
       const nextSig = getGroupsSignature(s.groups);
       const groupsChanged = lastGroupsSignature !== null && lastGroupsSignature !== nextSig;
       lastGroupsSignature = nextSig;
 
       if (groupsChanged && (s.groups || []).length > 0) {
-        showNotice('새로운 자리 배치가 나왔습니다! 1분간 자리로 이동해 주세요.', {
+        showNotice('새로운 자리 배치가 나왔습니다! 자리 바꾸기 카운트다운 동안 이동해 주세요.', {
           warn: true,
           duration: 8000
         });
@@ -699,7 +756,7 @@
       if ($('controls').classList.contains('hidden')) return;
 
       if (document.activeElement !== $('customInterval')) {
-        $('customInterval').value = String(s.interval || 30);
+        $('customInterval').value = String(s.interval || sessionMinutes || 30);
       }
       $('tableCountInput').value = String(s.tableCount || 2);
       renderSeatInputs(s.tableCount || 2, s.seatCounts || [4, 4]);
@@ -730,42 +787,41 @@
       });
     }
 
+    function formatClock(ms) {
+      const totalSec = Math.max(0, Math.ceil(ms / 1000));
+      const mins = Math.floor(totalSec / 60);
+      const secs = totalSec % 60;
+      return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+    }
+
     function tick() {
-      if (!state) return;
       const clockEl = $('clock');
       const statusEl = $('timerStatus');
       const labelEl = $('timerLabel');
       const timerCard = $('timerCard');
 
-      if (!state.running || !state.endsAt) {
+      if (!timerActive || (!moveEndsAt && !sessionEndsAt)) {
         timerCard.classList.remove('soon');
         labelEl.textContent = '다음 로테이션까지 남은 시간';
         clockEl.textContent = '--:--';
-        statusEl.textContent = '자리 추첨이 시작되면 카운트다운이 표시됩니다.';
+        statusEl.textContent = '자리 추첨을 시작하면 카운트다운이 표시됩니다.';
         return;
       }
 
-      const intervalMinutes = Math.max(1, Number(state.interval) || 30);
-      const totalCycleMs = (intervalMinutes * 60 + MOVE_SECONDS) * 1000;
-      const cycleStartAt = state.endsAt - totalCycleMs;
-      const moveEndsAt = cycleStartAt + MOVE_SECONDS * 1000;
       const now = Date.now();
 
-      // 1단계: 시작 후 1분간 자리 옮기기 카운트다운 (새빨간 예고)
-      if (now < moveEndsAt) {
-        const moveSec = Math.max(0, Math.ceil((moveEndsAt - now) / 1000));
-        const mins = Math.floor(moveSec / 60);
-        const secs = moveSec % 60;
-
+      // 1단계: 자리 바꾸기 카운트다운 (1분 / 60초)
+      if (moveEndsAt && now < moveEndsAt) {
+        const moveMs = Math.max(0, moveEndsAt - now);
         timerCard.classList.add('soon');
-        labelEl.textContent = '자리 옮기기 시간';
-        clockEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
-        statusEl.textContent = '1분간 새 자리로 이동해 주세요! 이어서 새 세션이 시작됩니다.';
+        labelEl.textContent = '자리 바꾸기 카운트다운 (1분)';
+        clockEl.textContent = formatClock(moveMs);
+        statusEl.textContent = '배정된 자리로 이동해 주세요! 이어서 실제 세션이 시작됩니다.';
 
         if (lastMovePhaseEndsAt !== moveEndsAt) {
           lastMovePhaseEndsAt = moveEndsAt;
           playWarnSound();
-          showNotice('자리 옮기기 예고! 1분간 자리에 착석해 주세요.', {
+          showNotice('자리 바꾸기 예고! 1분 동안 자리로 이동해 주세요.', {
             warn: true,
             duration: 7000
           });
@@ -773,44 +829,43 @@
         return;
       }
 
-      // 2단계: 이후 새로운 세션 카운트다운
-      const ms = Math.max(0, state.endsAt - now);
+      // 2단계: 실제 세션 카운트다운
+      const targetEnd = sessionEndsAt || now;
+      const ms = Math.max(0, targetEnd - now);
       const totalSec = Math.ceil(ms / 1000);
-      const mins = Math.floor(totalSec / 60);
-      const secs = totalSec % 60;
 
-      labelEl.textContent = '새 세션 남은 시간';
-      clockEl.textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      labelEl.textContent = `실제 세션 카운트다운 (${sessionMinutes}분)`;
+      clockEl.textContent = formatClock(ms);
 
       if (totalSec > 0 && totalSec <= 60) {
         timerCard.classList.add('soon');
         statusEl.textContent = '세션 종료 1분 전입니다! 대화를 정리해 주세요.';
-        if (lastWarnEndsAt !== state.endsAt) {
-          lastWarnEndsAt = state.endsAt;
+        if (lastWarnEndsAt !== targetEnd) {
+          lastWarnEndsAt = targetEnd;
           playWarnSound();
-          showNotice('1분 예고! 세션 종료 1분 전입니다.', {
+          showNotice('1분 예고! 실제 세션 종료 1분 전입니다.', {
             warn: true,
             duration: 7000
           });
         }
       } else if (totalSec > 60) {
         timerCard.classList.remove('soon');
-        statusEl.textContent = `새 세션 진행 중 (${intervalMinutes}분) · 실시간 동기화 중`;
+        statusEl.textContent = `실제 세션 진행 중 (${sessionMinutes}분) · 실시간 동기화 중`;
       }
 
-      if (ms === 0 && lastEndAlert !== state.endsAt) {
-        lastEndAlert = state.endsAt;
+      if (ms === 0 && lastEndAlert !== targetEnd) {
+        lastEndAlert = targetEnd;
         timerCard.classList.add('soon');
-        statusEl.textContent = '세션 시간이 종료되었습니다! 다음 자리 추첨을 기다려 주세요.';
+        statusEl.textContent = '실제 세션이 종료되었습니다! 다음 자리 추첨을 진행해 주세요.';
         playEndAlarm();
-        showNotice('세션 시간이 종료되었습니다!', {
+        showNotice('실제 세션이 종료되었습니다!', {
           warn: true,
           duration: 8000
         });
         if ('Notification' in window && Notification.permission === 'granted') {
           try {
             new Notification('소담여정 모임', {
-              body: '세션 시간이 종료되었습니다.'
+              body: '실제 세션이 종료되었습니다.'
             });
           } catch {}
         }
@@ -825,9 +880,12 @@
           render(s);
         } else {
           state = s;
+          syncTimersFromServerState(s);
         }
       } catch {
-        $('timerStatus').textContent = '서버 연결을 확인하고 있습니다.';
+        if (!timerActive) {
+          $('timerStatus').textContent = '서버 연결을 확인하고 있습니다.';
+        }
       }
     }
 
@@ -930,10 +988,15 @@
         $('adminMsg').textContent = '1~600분 사이로 입력해 주세요.';
         return;
       }
+      sessionMinutes = n;
       adminAction('/interval', { interval: n });
     };
 
-    $('stopTimer').onclick = () => adminAction('/stop');
+    $('stopTimer').onclick = async () => {
+      stopTwoStageTimer();
+      tick();
+      await adminAction('/stop');
+    };
 
     $('addName').onclick = () => {
       const name = $('newName').value.trim();
@@ -951,12 +1014,12 @@
       unlockAudio();
 
       const raw = Number($('customInterval').value);
-      const sessionMinutes =
-        Number.isInteger(raw) && raw >= 1 && raw <= 600 ? raw : (state?.interval || 30);
+      const mins =
+        Number.isInteger(raw) && raw >= 1 && raw <= 600 ? raw : (state?.interval || sessionMinutes || 30);
 
-      // 1분(60초) 자리 이동 시간 + 새 세션 시간
-      const totalSeconds = sessionMinutes * 60 + MOVE_SECONDS;
-      const clientEndsAt = Date.now() + totalSeconds * 1000;
+      // 즉시 자리 바꾸기(1분) -> 실제 세션(mins분) 두 단계 타이머 시작
+      startTwoStageTimer(mins);
+      tick();
 
       const groups = buildFixedAwareGroups(state);
 
@@ -965,31 +1028,27 @@
         try {
           s = await request('/shuffle', 'POST', {
             groups,
-            interval: sessionMinutes,
+            interval: mins,
             startTimer: true,
-            endsAt: clientEndsAt
+            endsAt: sessionEndsAt
           });
         } catch {
           s = await request('/shuffle', 'POST', { groups });
         }
 
-        // 서버가 endsAt을 별도로 안 줄 경우, 1분 이동 + 새 세션 카운트다운이 바로 돌도록 보정
         const merged = {
           ...s,
-          interval: sessionMinutes,
+          interval: mins,
           running: true,
-          endsAt:
-            typeof s.endsAt === 'number' && s.endsAt > Date.now() + MOVE_SECONDS * 1000
-              ? s.endsAt
-              : clientEndsAt
+          endsAt: sessionEndsAt
         };
 
         lastRevision = merged.revision;
         render(merged);
         tick();
         $('adminMsg').textContent = fixedHostConfig.name
-          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 추첨 및 타이머(이동 1분 + 세션 ${sessionMinutes}분)를 시작했습니다.`
-          : `자리 추첨 및 타이머(이동 1분 + 세션 ${sessionMinutes}분)를 시작했습니다.`;
+          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 추첨 및 타이머(자리 바꾸기 1분 → 실제 세션 ${mins}분)를 시작했습니다.`
+          : `자리 추첨 및 타이머(자리 바꾸기 1분 → 실제 세션 ${mins}분)를 시작했습니다.`;
       } catch (e) {
         $('adminMsg').textContent = e.message;
         if (e.message.includes('인증')) logout();
