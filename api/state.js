@@ -1,6 +1,8 @@
 const crypto = require('crypto');
 const { Redis } = require('@upstash/redis');
 
+const STATE_KEY = 'sodam_meet:state:v1';
+
 const redisUrl =
   process.env.UPSTASH_REDIS_REST_URL ||
   process.env.KV_REST_API_URL;
@@ -17,24 +19,8 @@ const redis =
       })
     : null;
 
-function sessionKey(sessionId) {
-  return `sodam_meet:session:${sessionId}`;
-}
-
-function generateSessionId() {
-  return crypto.randomBytes(4).toString('base64url').replace(/[^a-zA-Z0-9]/g, '').slice(0, 6) ||
-    Math.random().toString(36).slice(2, 8);
-}
-
-function sanitizeSessionId(raw) {
-  if (typeof raw !== 'string') return '';
-  const cleaned = raw.trim().replace(/[^a-zA-Z0-9_-]/g, '');
-  return cleaned.length >= 4 && cleaned.length <= 24 ? cleaned : '';
-}
-
-function defaultState(sessionId = '') {
+function defaultState() {
   return {
-    sessionId,
     revision: 1,
     interval: 30,
     running: false,
@@ -93,18 +79,13 @@ function verifyToken(authHeader) {
   }
 }
 
-async function loadState(sessionId) {
+async function loadState() {
   if (!redis) {
     throw new Error('Upstash Redis 환경변수가 설정되지 않았습니다.');
   }
-  const cleanId = sanitizeSessionId(sessionId);
-  if (!cleanId) {
-    return null;
-  }
-
-  const saved = await redis.get(sessionKey(cleanId));
-  const base = defaultState(cleanId);
-  if (!saved || typeof saved !== 'object') return null;
+  const saved = await redis.get(STATE_KEY);
+  const base = defaultState();
+  if (!saved || typeof saved !== 'object') return base;
 
   const tableCount = Math.max(1, Math.min(30, Number(saved.tableCount) || base.tableCount));
   const seatCounts = normalizeSeatCounts(tableCount, saved.seatCounts);
@@ -112,7 +93,6 @@ async function loadState(sessionId) {
   return {
     ...base,
     ...saved,
-    sessionId: cleanId,
     tableCount,
     seatCounts,
     participants: Array.isArray(saved.participants) ? saved.participants : [],
@@ -120,15 +100,10 @@ async function loadState(sessionId) {
   };
 }
 
-async function saveState(sessionId, next) {
-  const cleanId = sanitizeSessionId(sessionId);
-  const updated = {
-    ...next,
-    sessionId: cleanId,
-    revision: (Number(next.revision) || 0) + 1
-  };
-  await redis.set(sessionKey(cleanId), updated);
-  return updated;
+async function saveState(next) {
+  next.revision = (Number(next.revision) || 0) + 1;
+  await redis.set(STATE_KEY, next);
+  return next;
 }
 
 function shuffleArray(arr) {
@@ -157,6 +132,7 @@ function buildSeating(participants, tableCount, seatCounts) {
     });
   }
 
+  // 모든 테이블 좌석 수를 초과한 인원이 있다면 마지막 테이블에 이어 배치
   if (cursor < shuffled.length && groups.length > 0) {
     groups[groups.length - 1].members.push(...shuffled.slice(cursor));
   }
@@ -193,6 +169,7 @@ function normalizeCustomGroups(rawGroups, participants, tableCount, seatCounts) 
     });
   }
 
+  // 누락된 참석자가 있으면 빈 좌석부터 채우고, 정원 초과 시 마지막 테이블에 배치
   const leftovers = participants.filter(p => !seen.has(p));
   let idx = 0;
   for (const g of groups) {
@@ -226,16 +203,6 @@ function getRoute(req) {
   return pathname.replace(/^\/api/, '') || '/state';
 }
 
-function getSessionId(req, body) {
-  const url = new URL(req.url, 'http://localhost');
-  return sanitizeSessionId(
-    url.searchParams.get('s') ||
-    req.headers['x-session-id'] ||
-    body?.sessionId ||
-    ''
-  );
-}
-
 module.exports = async function handler(req, res) {
   res.setHeader('Cache-Control', 'no-store');
 
@@ -243,14 +210,7 @@ module.exports = async function handler(req, res) {
 
   try {
     if (req.method === 'GET' && route === '/state') {
-      const sessionId = getSessionId(req, {});
-      if (!sessionId) {
-        return res.status(404).json({ error: '유효한 모임 세션 코드가 필요합니다.', missingSession: true });
-      }
-      const state = await loadState(sessionId);
-      if (!state) {
-        return res.status(404).json({ error: '존재하지 않거나 종료된 모임 세션입니다.', missingSession: true });
-      }
+      const state = await loadState();
       return res.status(200).json(state);
     }
 
@@ -266,46 +226,14 @@ module.exports = async function handler(req, res) {
       return res.status(200).json({ token: signToken() });
     }
 
+    // 아래의 모든 쓰기/관리 요청은 유효한 운영자 토큰이 있어야만 실행됩니다.
     if (req.method === 'POST') {
       if (!verifyToken(req.headers.authorization)) {
         return res.status(401).json({ error: '운영자 인증이 필요합니다. 다시 로그인해 주세요.' });
       }
 
+      const current = await loadState();
       const body = parseBody(req);
-
-      if (route === '/session/new') {
-        const prevSessionId = getSessionId(req, body);
-        const prevState = prevSessionId ? await loadState(prevSessionId) : null;
-        let newId = generateSessionId();
-        while (await redis.get(sessionKey(newId))) {
-          newId = generateSessionId();
-        }
-
-        const base = defaultState(newId);
-        const freshState = {
-          ...base,
-          interval: prevState?.interval || base.interval,
-          tableCount: prevState?.tableCount || base.tableCount,
-          seatCounts: prevState?.seatCounts || base.seatCounts,
-          running: false,
-          endsAt: null,
-          participants: [],
-          groups: []
-        };
-
-        const saved = await saveState(newId, freshState);
-        return res.status(200).json(saved);
-      }
-
-      const sessionId = getSessionId(req, body);
-      if (!sessionId) {
-        return res.status(400).json({ error: '먼저 새 모임 QR을 생성해 주세요.' });
-      }
-
-      const current = await loadState(sessionId);
-      if (!current) {
-        return res.status(404).json({ error: '해당 모임 세션을 찾을 수 없습니다.' });
-      }
 
       if (route === '/tables') {
         const tableCount = Number(body.tableCount);
@@ -313,7 +241,7 @@ module.exports = async function handler(req, res) {
           return res.status(400).json({ error: '테이블 수는 1~30 사이 정수로 입력해 주세요.' });
         }
         const seatCounts = normalizeSeatCounts(tableCount, body.seatCounts ?? current.seatCounts);
-        const updated = await saveState(sessionId, {
+        const updated = await saveState({
           ...current,
           tableCount,
           seatCounts
@@ -326,7 +254,7 @@ module.exports = async function handler(req, res) {
         if (!Number.isInteger(interval) || interval < 1 || interval > 600) {
           return res.status(400).json({ error: '시간은 1~600분 사이로 입력해 주세요.' });
         }
-        const updated = await saveState(sessionId, {
+        const updated = await saveState({
           ...current,
           interval
         });
@@ -335,7 +263,7 @@ module.exports = async function handler(req, res) {
 
       if (route === '/start') {
         const minutes = Number(body.interval) || current.interval || 30;
-        const updated = await saveState(sessionId, {
+        const updated = await saveState({
           ...current,
           interval: minutes,
           running: true,
@@ -345,7 +273,7 @@ module.exports = async function handler(req, res) {
       }
 
       if (route === '/stop') {
-        const updated = await saveState(sessionId, {
+        const updated = await saveState({
           ...current,
           running: false,
           endsAt: null
@@ -358,7 +286,7 @@ module.exports = async function handler(req, res) {
         if (!name) {
           return res.status(400).json({ error: '참석자 이름을 입력해 주세요.' });
         }
-        const updated = await saveState(sessionId, {
+        const updated = await saveState({
           ...current,
           participants: [...current.participants, name]
         });
@@ -371,7 +299,7 @@ module.exports = async function handler(req, res) {
           return res.status(400).json({ error: '삭제할 참석자를 찾을 수 없습니다.' });
         }
         const nextParticipants = current.participants.filter((_, i) => i !== idx);
-        const updated = await saveState(sessionId, {
+        const updated = await saveState({
           ...current,
           participants: nextParticipants
         });
@@ -379,7 +307,7 @@ module.exports = async function handler(req, res) {
       }
 
       if (route === '/participants/clear') {
-        const updated = await saveState(sessionId, {
+        const updated = await saveState({
           ...current,
           participants: [],
           groups: []
@@ -403,7 +331,7 @@ module.exports = async function handler(req, res) {
             current.tableCount,
             current.seatCounts
           );
-        const updated = await saveState(sessionId, {
+        const updated = await saveState({
           ...current,
           groups
         });
