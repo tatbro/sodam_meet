@@ -894,7 +894,6 @@
         const s = await request(path, 'POST', body);
         lastRevision = s.revision;
         render(s);
-        $('adminMsg').textContent = '저장되었습니다.';
         return s;
       } catch (e) {
         $('adminMsg').textContent = e.message;
@@ -1047,7 +1046,6 @@
         render(merged);
         tick();
         $('adminMsg').textContent = fixedHostConfig.name
-          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 세션 $({mins}분)을 시작했습니다.`
           : `자리 추첨 및 타이머`;
       } catch (e) {
         $('adminMsg').textContent = e.message;
