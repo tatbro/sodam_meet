@@ -140,6 +140,50 @@ function buildSeating(participants, tableCount, seatCounts) {
   return groups;
 }
 
+function normalizeCustomGroups(rawGroups, participants, tableCount, seatCounts) {
+  if (!Array.isArray(rawGroups) || rawGroups.length === 0) return null;
+
+  const validNames = new Set(participants);
+  const count = Math.max(1, Math.min(30, Number(tableCount) || rawGroups.length));
+  const seats = normalizeSeatCounts(count, seatCounts);
+  const seen = new Set();
+
+  const groups = [];
+  for (let i = 0; i < count; i++) {
+    const src = rawGroups[i] || {};
+    const capacity = seats[i];
+    const rawMembers = Array.isArray(src.members) ? src.members : [];
+    const members = [];
+
+    for (const name of rawMembers) {
+      if (typeof name === 'string' && validNames.has(name) && !seen.has(name) && members.length < capacity) {
+        seen.add(name);
+        members.push(name);
+      }
+    }
+
+    groups.push({
+      name: typeof src.name === 'string' && src.name.trim() ? src.name.trim() : `${i + 1}번 테이블`,
+      capacity,
+      members
+    });
+  }
+
+  // 누락된 참석자가 있으면 빈 좌석부터 채우고, 정원 초과 시 마지막 테이블에 배치
+  const leftovers = participants.filter(p => !seen.has(p));
+  let idx = 0;
+  for (const g of groups) {
+    while (g.members.length < g.capacity && idx < leftovers.length) {
+      g.members.push(leftovers[idx++]);
+    }
+  }
+  if (idx < leftovers.length && groups.length > 0) {
+    groups[groups.length - 1].members.push(...leftovers.slice(idx));
+  }
+
+  return groups;
+}
+
 function parseBody(req) {
   if (!req.body) return {};
   if (typeof req.body === 'string') {
@@ -275,11 +319,18 @@ module.exports = async function handler(req, res) {
         if (!current.participants.length) {
           return res.status(400).json({ error: '먼저 참석자를 추가해 주세요.' });
         }
-        const groups = buildSeating(
-          current.participants,
-          current.tableCount,
-          current.seatCounts
-        );
+        const groups =
+          normalizeCustomGroups(
+            body.groups,
+            current.participants,
+            current.tableCount,
+            current.seatCounts
+          ) ||
+          buildSeating(
+            current.participants,
+            current.tableCount,
+            current.seatCounts
+          );
         const updated = await saveState({
           ...current,
           groups
