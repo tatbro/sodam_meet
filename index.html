@@ -484,10 +484,9 @@
           for (let j = i + 1; j < members.length; j++) {
             const count = getPairCount(members[i], members[j]);
             if (count === 1) {
-              score += 120;
+              score += 150;
             } else if (count > 1) {
-              // 여러 번 만난 조합은 훨씬 더 높은 벌점을 주어 최대한 피함
-              score += 120 * Math.pow(4, count - 1);
+              score += 150 * Math.pow(5, count - 1);
             }
           }
         }
@@ -686,54 +685,107 @@
       return groups;
     }
 
-    // 고정석 외 인원들의 위치를 맞바꾸며 중복 만남 점수를 더욱 줄이는 국소 탐색
-    function improveGroupsBySwapping(groups, fixedName, maxSteps = 250) {
-      const working = groups.map(g => ({ ...g, members: [...(g.members || [])] }));
-      let bestScore = scoreGroups(working);
-      if (bestScore === 0) return { groups: working, score: 0 };
+    // 고정석 외 인원들의 자리를 맞바꾸며 만남 점수가 줄어드는 교환을 반복 적용
+    function optimizeByRepeatedSwaps(groups, fixedName, maxRounds = 12) {
+      let current = groups.map(g => ({ ...g, members: [...(g.members || [])] }));
+      let bestScore = scoreGroups(current);
+      if (bestScore === 0) return { groups: current, score: 0 };
 
-      const slots = [];
-      for (let gIdx = 0; gIdx < working.length; gIdx++) {
-        for (let mIdx = 0; mIdx < working[gIdx].members.length; mIdx++) {
-          const person = working[gIdx].members[mIdx];
-          if (fixedName && person === fixedName) continue;
-          slots.push({ gIdx, mIdx });
+      for (let round = 0; round < maxRounds; round++) {
+        if (bestScore === 0) break;
+
+        let improvedInRound = false;
+        const slots = [];
+        for (let gIdx = 0; gIdx < current.length; gIdx++) {
+          for (let mIdx = 0; mIdx < current[gIdx].members.length; mIdx++) {
+            const person = current[gIdx].members[mIdx];
+            if (fixedName && person === fixedName) continue;
+            slots.push({ gIdx, mIdx });
+          }
         }
-      }
 
-      for (let step = 0; step < maxSteps; step++) {
-        if (bestScore === 0 || slots.length < 2) break;
-        let improved = false;
+        // 모든 교환 쌍을 순회하며 점수가 줄어드는 교환을 반복 적용
+        let foundBetter = true;
+        while (foundBetter && bestScore > 0) {
+          foundBetter = false;
+          for (let i = 0; i < slots.length; i++) {
+            for (let j = i + 1; j < slots.length; j++) {
+              const a = slots[i];
+              const b = slots[j];
+              if (a.gIdx === b.gIdx) continue;
 
-        for (let i = 0; i < slots.length && !improved; i++) {
-          for (let j = i + 1; j < slots.length; j++) {
-            const a = slots[i];
-            const b = slots[j];
-            if (a.gIdx === b.gIdx) continue;
+              const temp = current[a.gIdx].members[a.mIdx];
+              current[a.gIdx].members[a.mIdx] = current[b.gIdx].members[b.mIdx];
+              current[b.gIdx].members[b.mIdx] = temp;
 
-            const temp = working[a.gIdx].members[a.mIdx];
-            working[a.gIdx].members[a.mIdx] = working[b.gIdx].members[b.mIdx];
-            working[b.gIdx].members[b.mIdx] = temp;
-
-            const nextScore = scoreGroups(working);
-            if (nextScore < bestScore) {
-              bestScore = nextScore;
-              improved = true;
-              break;
-            } else {
-              working[b.gIdx].members[b.mIdx] = working[a.gIdx].members[a.mIdx];
-              working[a.gIdx].members[a.mIdx] = temp;
+              const nextScore = scoreGroups(current);
+              if (nextScore < bestScore) {
+                bestScore = nextScore;
+                foundBetter = true;
+                improvedInRound = true;
+              } else {
+                current[b.gIdx].members[b.mIdx] = current[a.gIdx].members[a.mIdx];
+                current[a.gIdx].members[a.mIdx] = temp;
+              }
             }
           }
         }
 
-        if (!improved) break;
+        // 국소 최적에 걸렸을 때 임의 2쌍을 흔든 뒤 다시 하강 교환 시도
+        if (!improvedInRound && slots.length >= 4) {
+          const backup = current.map(g => ({ ...g, members: [...(g.members || [])] }));
+          const backupScore = bestScore;
+
+          for (let k = 0; k < 2; k++) {
+            const idx1 = Math.floor(Math.random() * slots.length);
+            let idx2 = Math.floor(Math.random() * slots.length);
+            if (idx1 === idx2) idx2 = (idx1 + 1) % slots.length;
+            const s1 = slots[idx1];
+            const s2 = slots[idx2];
+            const tmp = current[s1.gIdx].members[s1.mIdx];
+            current[s1.gIdx].members[s1.mIdx] = current[s2.gIdx].members[s2.mIdx];
+            current[s2.gIdx].members[s2.mIdx] = tmp;
+          }
+
+          let kickScore = scoreGroups(current);
+          let kickImproved = true;
+          while (kickImproved && kickScore > 0) {
+            kickImproved = false;
+            for (let i = 0; i < slots.length; i++) {
+              for (let j = i + 1; j < slots.length; j++) {
+                const a = slots[i];
+                const b = slots[j];
+                if (a.gIdx === b.gIdx) continue;
+                const temp = current[a.gIdx].members[a.mIdx];
+                current[a.gIdx].members[a.mIdx] = current[b.gIdx].members[b.mIdx];
+                current[b.gIdx].members[b.mIdx] = temp;
+                const sc = scoreGroups(current);
+                if (sc < kickScore) {
+                  kickScore = sc;
+                  kickImproved = true;
+                } else {
+                  current[b.gIdx].members[b.mIdx] = current[a.gIdx].members[a.mIdx];
+                  current[a.gIdx].members[a.mIdx] = temp;
+                }
+              }
+            }
+          }
+
+          if (kickScore < backupScore) {
+            bestScore = kickScore;
+          } else {
+            current = backup;
+            bestScore = backupScore;
+            break;
+          }
+        }
       }
 
-      return { groups: working, score: bestScore };
+      return { groups: current, score: bestScore };
     }
 
-    function buildOptimalGroups(s, trials = 600) {
+    // 무작위 후보 1,200개를 뽑아 가장 좋은 배치를 고른 뒤 반복 교환 최적화 수행
+    function buildOptimalGroups(s, trials = 1200) {
       const { fixedName } = getFixedTarget(s);
       let bestGroups = buildSingleCandidateGroups(s);
       let bestScore = scoreGroups(bestGroups);
@@ -748,7 +800,7 @@
         }
       }
 
-      const refined = improveGroupsBySwapping(bestGroups, fixedName, 300);
+      const refined = optimizeByRepeatedSwaps(bestGroups, fixedName, 12);
       return { groups: refined.groups, penaltyScore: refined.score };
     }
 
@@ -791,46 +843,75 @@
       }
     }
 
-    function playChime(notes, gap = 0.24, duration = 0.28, volume = 1.0) {
+    // 최대 출력(gain = 1.0) + 요란한 3중 파형(sawtooth + square + triangle) 비상/알림음
+    function playLoudSiren(steps, stepDur = 0.14, gap = 0.16, peakGain = 1.0) {
       try {
         unlockAudio();
         if (!audioCtx) return;
         const now = audioCtx.currentTime;
+        const vol = Math.max(0.1, Math.min(1.0, peakGain));
 
-        notes.forEach((freq, idx) => {
+        steps.forEach(([fStart, fEnd], idx) => {
           const start = now + idx * gap;
+          const end = start + stepDur;
 
-          [1, 2].forEach((mult, layerIdx) => {
+          const waveConfigs = [
+            { type: 'sawtooth', scale: 1.0 },
+            { type: 'square', scale: 0.9 },
+            { type: 'triangle', scale: 1.0 }
+          ];
+
+          waveConfigs.forEach(({ type, scale }) => {
             const osc = audioCtx.createOscillator();
             const gain = audioCtx.createGain();
 
-            osc.type = layerIdx === 0 ? 'triangle' : 'sine';
-            osc.frequency.setValueAtTime(freq * mult, start);
+            osc.type = type;
+            osc.frequency.setValueAtTime(fStart, start);
+            osc.frequency.linearRampToValueAtTime(fEnd, end);
 
-            const layerVol = layerIdx === 0 ? volume : volume * 0.55;
-            gain.gain.setValueAtTime(0.0001, start);
-            gain.gain.exponentialRampToValueAtTime(Math.min(1.0, layerVol), start + 0.015);
-            gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+            gain.gain.setValueAtTime(Math.min(1.0, vol * scale), start);
+            gain.gain.setValueAtTime(Math.min(1.0, vol * scale), Math.max(start + 0.01, end - 0.02));
+            gain.gain.linearRampToValueAtTime(0.001, end);
 
             osc.connect(gain);
             gain.connect(audioCtx.destination);
 
             osc.start(start);
-            osc.stop(start + duration + 0.02);
+            osc.stop(end + 0.02);
           });
         });
       } catch {}
     }
 
     function playWarnSound() {
-      playChime([880, 1174.66, 1318.51], 0.16, 0.22, 1.0);
+      playLoudSiren([
+        [784, 1568],
+        [1568, 784],
+        [880, 1760],
+        [1760, 880],
+        [988, 1976]
+      ], 0.13, 0.14, 1.0);
+      if (navigator.vibrate) {
+        try {
+          navigator.vibrate([350, 100, 350, 100, 350]);
+        } catch {}
+      }
     }
 
     function playEndAlarm() {
-      playChime([987.77, 1318.51, 987.77, 1318.51, 1567.98], 0.22, 0.28, 1.0);
+      playLoudSiren([
+        [880, 1760],
+        [1760, 880],
+        [988, 1976],
+        [1976, 988],
+        [1046.5, 2093],
+        [2093, 1046.5],
+        [1174.66, 2349.32],
+        [2349.32, 1174.66]
+      ], 0.14, 0.15, 1.0);
       if (navigator.vibrate) {
         try {
-          navigator.vibrate([400, 150, 400, 150, 500]);
+          navigator.vibrate([500, 120, 500, 120, 500, 120, 600]);
         } catch {}
       }
     }
@@ -838,8 +919,13 @@
     $('soundToggle').onclick = () => {
       const ok = unlockAudio();
       if (ok) {
-        playChime([880, 1174.66], 0.14, 0.18, 1.0);
-        showNotice('알림이 최대 음량으로 활성화되었습니다.', {
+        playLoudSiren([
+          [880, 1760],
+          [1760, 880],
+          [1046.5, 2093]
+        ], 0.12, 0.13, 1.0);
+        showNotice('최대 출력 요란한 알림이 활성화되었습니다!', {
+          warn: true,
           duration: 3500
         });
       }
@@ -1234,7 +1320,7 @@
         Number.isInteger(raw) && raw >= 1 && raw <= 600 ? raw : (state?.interval || sessionMinutes || 30);
 
       const now = Date.now();
-      const { groups, penaltyScore } = buildOptimalGroups(state, 600);
+      const { groups, penaltyScore } = buildOptimalGroups(state, 1200);
       recordGroupsToHistory(groups);
 
       const groupSig = getGroupsSignature(groups);
