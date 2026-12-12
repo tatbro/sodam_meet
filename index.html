@@ -391,7 +391,7 @@
         </div>
 
         <div class="row">
-          <button class="danger" id="resetHistory" type="button">만남 기록 초기화</button>
+          <button class="danger" id="resetHistory" type="button">배치 기록 초기화</button>
           <button id="shuffle" type="button">테이블 추첨 및 타이머 시작</button>
           <button class="danger" id="clearPeople" type="button">명단 비우기</button>
         </div>
@@ -1092,7 +1092,7 @@
 
       if (!timerActive || (!moveEndsAt && !sessionEndsAt)) {
         timerCard.classList.remove('soon');
-        labelEl.textContent = '다음 로테이션까지 남은 시간';
+        labelEl.textContent = '세션 남은 시간';
         clockEl.textContent = '--:--';
         statusEl.textContent = '세션이 시작되면 카운트다운이 표시됩니다.';
         return;
@@ -1302,10 +1302,10 @@
     });
 
     $('resetHistory').onclick = () => {
-      if (!confirm('지금까지 누적된 라운드 및 만남 기록을 초기화할까요?')) return;
+      if (!confirm('지금까지 누적된 세션 배치 기록을 초기화할까요?')) return;
       meetHistory = { rounds: 0, pairs: {} };
       saveMeetHistory();
-      $('adminMsg').textContent = '만남 기록이 초기화되었습니다.';
+      $('adminMsg').textContent = '배치 기록이 초기화되었습니다.';
     };
 
     $('shuffle').onclick = async () => {
