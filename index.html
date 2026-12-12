@@ -398,7 +398,6 @@
 
         <div class="row" style="margin-top:12px">
           <button class="secondary" id="downloadRoundLog" type="button">라운드별 배치 다운로드 (CSV)</button>
-          <button class="secondary" id="restoreBackupLog" type="button">직전 백업 복구</button>
         </div>
 
         <div class="msg" id="adminMsg"></div>
@@ -507,12 +506,7 @@
       return `"${str}"`;
     }
 
-    function exportLogsAsCsv(logs, suffix = '') {
-      if (!logs || !logs.length) {
-        $('adminMsg').textContent = '내려받을 라운드별 배치 기록이 없습니다.';
-        return;
-      }
-
+    function exportLogsAsCsv(logs) {
       const rows = [['라운드', '추첨 시각', '고정석', '테이블', '배정 인원', '인원 수']];
 
       for (const log of logs) {
@@ -536,7 +530,7 @@
       const dateTag = new Date().toISOString().slice(0, 10);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `소담여정_라운드별_배치${suffix}_${dateTag}.csv`;
+      a.download = `소담여정_라운드별_배치_${dateTag}.csv`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -1388,7 +1382,7 @@
     });
 
     $('resetHistory').onclick = () => {
-      if (!confirm('지금까지 누적된 세션 배치 기록을 초기화할까요? (직전 기록은 임시 백업됩니다)')) return;
+      if (!confirm('지금까지 누적된 세션 배치 기록을 초기화할까요?')) return;
       if (sessionLogs.length > 0) {
         localStorage.setItem(SESSION_LOG_BACKUP_KEY, JSON.stringify(sessionLogs));
       }
@@ -1396,37 +1390,24 @@
       sessionLogs = [];
       saveMeetHistory();
       saveSessionLogs();
-      $('adminMsg').textContent = '배치 기록이 초기화되었습니다. 필요 시 [직전 백업 복구]로 되돌릴 수 있습니다.';
+      $('adminMsg').textContent = '배치 기록이 초기화되었습니다.';
     };
 
     $('downloadRoundLog').onclick = () => {
-      if (sessionLogs.length > 0) {
-        exportLogsAsCsv(sessionLogs, '');
-        return;
-      }
-      const backup = getBackupSessionLogs();
-      if (backup.length > 0) {
-        if (confirm('현재 기록은 비어 있지만 초기화 직전 백업된 기록이 있습니다. 백업 기록을 CSV로 다운로드할까요?')) {
-          exportLogsAsCsv(backup, '_백업');
+      let logsToExport = sessionLogs;
+      if (!logsToExport.length) {
+        const backup = getBackupSessionLogs();
+        if (backup.length > 0) {
+          sessionLogs = backup;
+          saveSessionLogs();
+          logsToExport = sessionLogs;
         }
+      }
+      if (!logsToExport.length) {
+        $('adminMsg').textContent = '저장된 라운드별 배치 기록이 없습니다.';
         return;
       }
-      $('adminMsg').textContent = '저장된 라운드별 배치 기록이 없습니다.';
-    };
-
-    $('restoreBackupLog').onclick = () => {
-      const backup = getBackupSessionLogs();
-      if (!backup.length) {
-        $('adminMsg').textContent = '복구할 직전 백업 기록이 없습니다.';
-        return;
-      }
-      sessionLogs = backup;
-      saveSessionLogs();
-      if (meetHistory.rounds < sessionLogs.length) {
-        meetHistory.rounds = sessionLogs.length;
-        saveMeetHistory();
-      }
-      $('adminMsg').textContent = `초기화 직전 백업된 ${sessionLogs.length}개 라운드 기록을 복구했습니다.`;
+      exportLogsAsCsv(logsToExport);
     };
 
     $('shuffle').onclick = async () => {
@@ -1504,3 +1485,4 @@
   </script>
 </body>
 </html>
+```[cite: 8]
