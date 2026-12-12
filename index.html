@@ -607,7 +607,7 @@
     function updateRoundBadge() {
       const badge = $('roundBadge');
       if (badge) {
-        badge.textContent = `${meetHistory.rounds}라운드 완료`;
+        badge.textContent = `${meetHistory.rounds}라운드`;
       }
     }
 
@@ -1448,7 +1448,7 @@
 
     $('resetHistory').onclick = async () => {
       const ok = await openConfirmModal(
-        '지금까지 누적된 세션 배치 기록을 초기화할까요?',
+        '누적된 배치 기록을 초기화할까요?',
         '배치 기록 초기화'
       );
       if (!ok) return;
@@ -1473,7 +1473,7 @@
         }
       }
       if (!logsToExport.length) {
-        $('adminMsg').textContent = '저장된 라운드별 배치 기록이 없습니다.';
+        $('adminMsg').textContent = '저장된 배치 기록이 없습니다.';
         return;
       }
       exportLogsAsCsv(logsToExport);
@@ -1558,4 +1558,3 @@
   </script>
 </body>
 </html>
-```[cite: 8, 10]
