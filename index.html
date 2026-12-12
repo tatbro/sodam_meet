@@ -309,7 +309,7 @@
     </section>
 
     <section class="panel">
-      <h2>자리 배치</h2>
+      <h2>테이블 배치</h2>
       <div id="tables" class="tables">
         <div class="empty">아직 배치가 등록되지 않았습니다.</div>
       </div>
@@ -360,7 +360,7 @@
         <div class="divider"></div>
 
         <div class="section-head">
-          <h2>참석자 명단 및 고정 테이블</h2>
+          <h2>참석자 명단 및 고정석 설정</h2>
           <div class="badges">
             <span class="pill" id="roundBadge">0라운드 완료</span>
             <span class="pill" id="participantCountBadge">총 0명 / 8석</span>
@@ -391,7 +391,7 @@
         </div>
 
         <div class="row">
-          <button id="shuffle" type="button">자리 추첨 및 타이머 시작</button>
+          <button id="shuffle" type="button">테이블 추첨 및 타이머 시작</button>
           <button class="secondary" id="resetHistory" type="button">만남 기록 초기화</button>
           <button class="danger" id="clearPeople" type="button">명단 비우기</button>
         </div>
@@ -963,7 +963,7 @@
         box.className = 'seat-item';
 
         const lbl = document.createElement('label');
-        lbl.textContent = `${idx + 1}번 테이블 자릿수`;
+        lbl.textContent = `${idx + 1}번 테이블 좌석수`;
 
         const inp = document.createElement('input');
         inp.className = 'field';
@@ -1001,7 +1001,7 @@
       syncTimersFromServerState(s, { groupsChanged, isInitialLoad });
 
       if (groupsChanged) {
-        showNotice('배정된 자리로 이동해 주세요! 곧이어 새로운 세션이 시작됩니다.', {
+        showNotice('배정된 테이블로 이동해 주세요! 곧이어 새로운 세션이 시작됩니다.', {
           warn: true,
           duration: 8000
         });
@@ -1109,12 +1109,12 @@
         timerCard.classList.add('soon');
         labelEl.textContent = '자리 이동 카운트다운 (1분)';
         clockEl.textContent = formatClock(moveMs);
-        statusEl.textContent = '배정된 자리로 이동해 주세요! 곧이어 새로운 세션이 시작됩니다.';
+        statusEl.textContent = '배정된 테이블로 이동해 주세요! 곧이어 새로운 세션이 시작됩니다.';
 
         if (lastMovePhaseEndsAt !== moveEndsAt) {
           lastMovePhaseEndsAt = moveEndsAt;
           playWarnSound();
-          showNotice('1분 동안 배정된 자리로 이동해 주세요.', {
+          showNotice('1분 동안 배정된 테이블로 이동해 주세요.', {
             warn: true,
             duration: 7000
           });
@@ -1255,7 +1255,7 @@
         return;
       }
       renderSeatInputs(count, draftSeatCounts);
-      $('adminMsg').textContent = `${count}개 테이블의 자릿수 입력칸을 만들었습니다. '저장'을 눌러 반영하세요.`;
+      $('adminMsg').textContent = `${count}개 테이블의 좌석수 입력칸을 만들었습니다. '저장'을 눌러 반영하세요.`;
     };
 
     $('saveTables').onclick = () => {
@@ -1269,7 +1269,7 @@
       for (let i = 0; i < count; i++) {
         const val = Number(inputs[i]?.value);
         if (!Number.isInteger(val) || val < 1 || val > 50) {
-          $('adminMsg').textContent = `${i + 1}번 테이블 자릿수는 1~50 사이로 입력해 주세요.`;
+          $('adminMsg').textContent = `${i + 1}번 테이블 좌석수는 1~50 사이로 입력해 주세요.`;
           return;
         }
         seatCounts.push(val);
@@ -1361,7 +1361,7 @@
 
         $('adminMsg').textContent = fixedHostConfig.name
           ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 추첨 및 타이머를 시작했습니다. (${repeatNote})`
-          : `자리 추첨 및 타이머를 시작했습니다. (${repeatNote})`;
+          : `추첨 및 타이머를 시작했습니다. (${repeatNote})`;
       } catch (e) {
         $('adminMsg').textContent = e.message;
         if (e.message.includes('인증')) logout();
