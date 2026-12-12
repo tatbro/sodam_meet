@@ -396,6 +396,11 @@
           <button class="danger" id="clearPeople" type="button">명단 초기화</button>
         </div>
 
+        <div class="row" style="margin-top:12px">
+          <button class="secondary" id="downloadRoundLog" type="button">라운드별 배치 다운로드 (CSV)</button>
+          <button class="secondary" id="restoreBackupLog" type="button">직전 백업 복구</button>
+        </div>
+
         <div class="msg" id="adminMsg"></div>
         <div class="divider"></div>
         <button class="secondary" id="logout" type="button">관리자 로그아웃</button>
@@ -407,6 +412,8 @@
     const API = '/api';
     const FIXED_HOST_KEY = 'sodam_fixed_host_v1';
     const MEET_HISTORY_KEY = 'sodam_meet_history_v1';
+    const SESSION_LOG_KEY = 'sodam_session_logs_v1';
+    const SESSION_LOG_BACKUP_KEY = 'sodam_session_logs_backup_v1';
     const MOVE_SECONDS = 60; // 자리 바꾸기 카운트다운 (1분)
 
     let token = sessionStorage.getItem('sodam_admin_token') || '';
@@ -452,11 +459,90 @@
       return { rounds: 0, pairs: {} };
     })();
 
+    let sessionLogs = (() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SESSION_LOG_KEY) || '[]');
+        return Array.isArray(saved) ? saved : [];
+      } catch {
+        return [];
+      }
+    })();
+
     const $ = id => document.getElementById(id);
 
     function saveMeetHistory() {
       localStorage.setItem(MEET_HISTORY_KEY, JSON.stringify(meetHistory));
       updateRoundBadge();
+    }
+
+    function saveSessionLogs() {
+      localStorage.setItem(SESSION_LOG_KEY, JSON.stringify(sessionLogs));
+    }
+
+    function getBackupSessionLogs() {
+      try {
+        const saved = JSON.parse(localStorage.getItem(SESSION_LOG_BACKUP_KEY) || '[]');
+        return Array.isArray(saved) ? saved : [];
+      } catch {
+        return [];
+      }
+    }
+
+    function appendRoundSnapshot(roundNumber, groups, fixedInfo = '') {
+      const nowStr = new Date().toLocaleString('ko-KR', { hour12: false });
+      sessionLogs.push({
+        round: roundNumber,
+        recordedAt: nowStr,
+        fixedHost: fixedInfo,
+        tables: (groups || []).map((g, idx) => ({
+          tableName: g.name || `${idx + 1}번 테이블`,
+          members: [...(g.members || [])]
+        }))
+      });
+      saveSessionLogs();
+    }
+
+    function csvCell(val) {
+      const str = String(val ?? '').replace(/"/g, '""');
+      return `"${str}"`;
+    }
+
+    function exportLogsAsCsv(logs, suffix = '') {
+      if (!logs || !logs.length) {
+        $('adminMsg').textContent = '내려받을 라운드별 배치 기록이 없습니다.';
+        return;
+      }
+
+      const rows = [['라운드', '추첨 시각', '고정석', '테이블', '배정 인원', '인원 수']];
+
+      for (const log of logs) {
+        for (const t of (log.tables || [])) {
+          const members = t.members || [];
+          rows.push([
+            `${log.round}라운드`,
+            log.recordedAt || '-',
+            log.fixedHost || '-',
+            t.tableName,
+            members.join(', '),
+            `${members.length}명`
+          ]);
+        }
+      }
+
+      const csvContent = '\uFEFF' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+      const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+
+      const dateTag = new Date().toISOString().slice(0, 10);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `소담여정_라운드별_배치${suffix}_${dateTag}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+
+      $('adminMsg').textContent = `총 ${logs.length}개 라운드 배치 파일을 다운로드했습니다.`;
     }
 
     function updateRoundBadge() {
@@ -1302,10 +1388,45 @@
     });
 
     $('resetHistory').onclick = () => {
-      if (!confirm('지금까지 누적된 세션 배치 기록을 초기화할까요?')) return;
+      if (!confirm('지금까지 누적된 세션 배치 기록을 초기화할까요? (직전 기록은 임시 백업됩니다)')) return;
+      if (sessionLogs.length > 0) {
+        localStorage.setItem(SESSION_LOG_BACKUP_KEY, JSON.stringify(sessionLogs));
+      }
       meetHistory = { rounds: 0, pairs: {} };
+      sessionLogs = [];
       saveMeetHistory();
-      $('adminMsg').textContent = '배치 기록이 초기화되었습니다.';
+      saveSessionLogs();
+      $('adminMsg').textContent = '배치 기록이 초기화되었습니다. 필요 시 [직전 백업 복구]로 되돌릴 수 있습니다.';
+    };
+
+    $('downloadRoundLog').onclick = () => {
+      if (sessionLogs.length > 0) {
+        exportLogsAsCsv(sessionLogs, '');
+        return;
+      }
+      const backup = getBackupSessionLogs();
+      if (backup.length > 0) {
+        if (confirm('현재 기록은 비어 있지만 초기화 직전 백업된 기록이 있습니다. 백업 기록을 CSV로 다운로드할까요?')) {
+          exportLogsAsCsv(backup, '_백업');
+        }
+        return;
+      }
+      $('adminMsg').textContent = '저장된 라운드별 배치 기록이 없습니다.';
+    };
+
+    $('restoreBackupLog').onclick = () => {
+      const backup = getBackupSessionLogs();
+      if (!backup.length) {
+        $('adminMsg').textContent = '복구할 직전 백업 기록이 없습니다.';
+        return;
+      }
+      sessionLogs = backup;
+      saveSessionLogs();
+      if (meetHistory.rounds < sessionLogs.length) {
+        meetHistory.rounds = sessionLogs.length;
+        saveMeetHistory();
+      }
+      $('adminMsg').textContent = `초기화 직전 백업된 ${sessionLogs.length}개 라운드 기록을 복구했습니다.`;
     };
 
     $('shuffle').onclick = async () => {
@@ -1319,6 +1440,11 @@
       const now = Date.now();
       const { groups, penaltyScore } = buildOptimalGroups(state, 1200);
       recordGroupsToHistory(groups);
+
+      const fixedText = fixedHostConfig.name
+        ? `${fixedHostConfig.name} (${fixedHostConfig.tableIndex + 1}번 테이블)`
+        : '없음';
+      appendRoundSnapshot(meetHistory.rounds, groups, fixedText);
 
       const groupSig = getGroupsSignature(groups);
       startTwoStageTimer(mins, now, groupSig);
