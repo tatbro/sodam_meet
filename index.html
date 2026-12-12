@@ -284,6 +284,31 @@
       color: #ffffff;
       font-weight: 800;
     }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(29, 28, 22, 0.45);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      z-index: 999;
+    }
+    .modal-backdrop.show { display: flex; }
+    .modal-box {
+      width: 100%;
+      max-width: 420px;
+      background: var(--card);
+      border: 1.5px solid var(--line);
+      border-radius: 20px;
+      padding: 22px;
+      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.18);
+    }
+    .modal-title { font-size: 20px; font-weight: 800; margin: 0 0 10px; }
+    .modal-desc { font-size: 17px; color: var(--muted); margin: 0 0 20px; }
+    .modal-actions { display: flex; gap: 10px; }
+    .modal-actions > button { flex: 1; }
   </style>
 </head>
 <body>
@@ -407,6 +432,17 @@
     </section>
   </main>
 
+  <div class="modal-backdrop" id="confirmModal" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-box">
+      <h3 class="modal-title" id="confirmTitle">확인</h3>
+      <p class="modal-desc" id="confirmDesc"></p>
+      <div class="modal-actions">
+        <button class="secondary" id="confirmCancel" type="button">취소</button>
+        <button class="danger" id="confirmOk" type="button">확인</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     const API = '/api';
     const FIXED_HOST_KEY = 'sodam_fixed_host_v1';
@@ -468,6 +504,35 @@
     })();
 
     const $ = id => document.getElementById(id);
+
+    function openConfirmModal(message, title = '확인') {
+      return new Promise(resolve => {
+        const modal = $('confirmModal');
+        $('confirmTitle').textContent = title;
+        $('confirmDesc').textContent = message;
+        modal.classList.add('show');
+
+        const onKeyDown = e => {
+          if (e.key === 'Escape') cleanup(false);
+        };
+
+        const cleanup = result => {
+          modal.classList.remove('show');
+          modal.onclick = null;
+          $('confirmOk').onclick = null;
+          $('confirmCancel').onclick = null;
+          document.removeEventListener('keydown', onKeyDown);
+          resolve(result);
+        };
+
+        modal.onclick = e => {
+          if (e.target === modal) cleanup(false);
+        };
+        $('confirmOk').onclick = () => cleanup(true);
+        $('confirmCancel').onclick = () => cleanup(false);
+        document.addEventListener('keydown', onKeyDown);
+      });
+    }
 
     function saveMeetHistory() {
       localStorage.setItem(MEET_HISTORY_KEY, JSON.stringify(meetHistory));
@@ -1381,8 +1446,12 @@
       if (e.key === 'Enter') $('addName').click();
     });
 
-    $('resetHistory').onclick = () => {
-      if (!confirm('지금까지 누적된 세션 배치 기록을 초기화할까요?')) return;
+    $('resetHistory').onclick = async () => {
+      const ok = await openConfirmModal(
+        '지금까지 누적된 세션 배치 기록을 초기화할까요?',
+        '배치 기록 초기화'
+      );
+      if (!ok) return;
       if (sessionLogs.length > 0) {
         localStorage.setItem(SESSION_LOG_BACKUP_KEY, JSON.stringify(sessionLogs));
       }
@@ -1472,8 +1541,12 @@
       }
     };
 
-    $('clearPeople').onclick = () => {
-      if (confirm('참석자 명단을 모두 비울까요?')) {
+    $('clearPeople').onclick = async () => {
+      const ok = await openConfirmModal(
+        '참석자 명단을 모두 비울까요?',
+        '명단 초기화'
+      );
+      if (ok) {
         adminAction('/participants/clear');
       }
     };
@@ -1485,4 +1558,4 @@
   </script>
 </body>
 </html>
-```[cite: 8]
+```[cite: 8, 10]
