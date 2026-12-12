@@ -277,6 +277,12 @@
       padding: 6px 12px;
       border-radius: 20px;
       white-space: nowrap;
+      transition: background .2s ease, color .2s ease;
+    }
+    .pill.over {
+      background: var(--over-red);
+      color: #ffffff;
+      font-weight: 800;
     }
   </style>
 </head>
@@ -469,6 +475,7 @@
       return Number(meetHistory.pairs[getPairKey(a, b)] || 0);
     }
 
+    // 배치 전체의 중복 만남 점수 계산 (낮을수록 안 만나본 조합 위주)
     function scoreGroups(groups) {
       let score = 0;
       for (const g of groups) {
@@ -477,9 +484,10 @@
           for (let j = i + 1; j < members.length; j++) {
             const count = getPairCount(members[i], members[j]);
             if (count === 1) {
-              score += 100;
+              score += 120;
             } else if (count > 1) {
-              score += 100 * Math.pow(3, count - 1);
+              // 여러 번 만난 조합은 훨씬 더 높은 벌점을 주어 최대한 피함
+              score += 120 * Math.pow(4, count - 1);
             }
           }
         }
@@ -535,13 +543,11 @@
       const hasGroups = Array.isArray(s.groups) && s.groups.some(g => (g.members || []).length > 0);
       const groupSig = getGroupsSignature(s.groups);
 
-      // 새 자리 배치가 들어왔을 때는 서버 running 여부와 무관하게 1분 자리이동 + 본 세션 타이머를 즉시 시작
       if (groupsChanged && hasGroups) {
         startTwoStageTimer(mins, now, groupSig);
         return;
       }
 
-      // 명시적 정지 상태이고 새 배치도 아닌 경우
       if (s.running === false) {
         if (!timerActive || (sessionEndsAt && now >= sessionEndsAt)) {
           stopTwoStageTimer();
@@ -549,12 +555,10 @@
         return;
       }
 
-      // 서버에 유효한 endsAt이 있는 경우 동기화
       if (typeof s.endsAt === 'number' && s.endsAt > now) {
         const sessionMs = mins * 60 * 1000;
         const inferredMoveEnds = s.endsAt - sessionMs;
 
-        // 서버가 (세션시간 + 60초) 기준으로 endsAt을 내려준 경우 -> 남은 1분 구간을 붉은 카운트다운으로 표시
         if (inferredMoveEnds > now - 1000 && inferredMoveEnds <= now + MOVE_SECONDS * 1000 + 3000) {
           if (!moveEndsAt || Math.abs(moveEndsAt - inferredMoveEnds) > 2500) {
             moveEndsAt = inferredMoveEnds;
@@ -565,13 +569,11 @@
           return;
         }
 
-        // 일반 참석자가 새 라운드 추첨 직후 첫 로드한 경우 -> 1분 자리이동부터 시작
         if (isInitialLoad && hasGroups && activeCycleSig !== groupSig) {
           startTwoStageTimer(mins, now, groupSig);
           return;
         }
 
-        // 이미 1분 자리이동이 진행 중이면 본 세션 종료시각만 갱신하고 1분 단계는 유지
         if (moveEndsAt && now < moveEndsAt) {
           sessionEndsAt = Math.max(s.endsAt, moveEndsAt + sessionMs);
           timerActive = true;
@@ -628,6 +630,16 @@
         : '고정석이 설정되지 않았습니다. 모두 무작위 추첨으로 배치됩니다.';
     }
 
+    function getFixedTarget(s) {
+      const participants = s?.participants || [];
+      const tableCount = Math.max(1, Number(s?.tableCount || s?.groups?.length || 2));
+      const fixedName = fixedHostConfig.name && participants.includes(fixedHostConfig.name)
+        ? fixedHostConfig.name
+        : '';
+      const fixedIdx = Math.min(Math.max(0, Number(fixedHostConfig.tableIndex) || 0), tableCount - 1);
+      return { fixedName, fixedIdx };
+    }
+
     function buildSingleCandidateGroups(s) {
       const participants = [...(s?.participants || [])];
       const tableCount = Math.max(1, Number(s?.tableCount || s?.groups?.length || 2));
@@ -642,10 +654,7 @@
         members: []
       }));
 
-      const fixedName = fixedHostConfig.name && participants.includes(fixedHostConfig.name)
-        ? fixedHostConfig.name
-        : '';
-      const fixedIdx = Math.min(Math.max(0, Number(fixedHostConfig.tableIndex) || 0), tableCount - 1);
+      const { fixedName, fixedIdx } = getFixedTarget(s);
 
       const remaining = [];
       for (const person of participants) {
@@ -677,7 +686,55 @@
       return groups;
     }
 
-    function buildOptimalGroups(s, trials = 140) {
+    // 고정석 외 인원들의 위치를 맞바꾸며 중복 만남 점수를 더욱 줄이는 국소 탐색
+    function improveGroupsBySwapping(groups, fixedName, maxSteps = 250) {
+      const working = groups.map(g => ({ ...g, members: [...(g.members || [])] }));
+      let bestScore = scoreGroups(working);
+      if (bestScore === 0) return { groups: working, score: 0 };
+
+      const slots = [];
+      for (let gIdx = 0; gIdx < working.length; gIdx++) {
+        for (let mIdx = 0; mIdx < working[gIdx].members.length; mIdx++) {
+          const person = working[gIdx].members[mIdx];
+          if (fixedName && person === fixedName) continue;
+          slots.push({ gIdx, mIdx });
+        }
+      }
+
+      for (let step = 0; step < maxSteps; step++) {
+        if (bestScore === 0 || slots.length < 2) break;
+        let improved = false;
+
+        for (let i = 0; i < slots.length && !improved; i++) {
+          for (let j = i + 1; j < slots.length; j++) {
+            const a = slots[i];
+            const b = slots[j];
+            if (a.gIdx === b.gIdx) continue;
+
+            const temp = working[a.gIdx].members[a.mIdx];
+            working[a.gIdx].members[a.mIdx] = working[b.gIdx].members[b.mIdx];
+            working[b.gIdx].members[b.mIdx] = temp;
+
+            const nextScore = scoreGroups(working);
+            if (nextScore < bestScore) {
+              bestScore = nextScore;
+              improved = true;
+              break;
+            } else {
+              working[b.gIdx].members[b.mIdx] = working[a.gIdx].members[a.mIdx];
+              working[a.gIdx].members[a.mIdx] = temp;
+            }
+          }
+        }
+
+        if (!improved) break;
+      }
+
+      return { groups: working, score: bestScore };
+    }
+
+    function buildOptimalGroups(s, trials = 600) {
+      const { fixedName } = getFixedTarget(s);
       let bestGroups = buildSingleCandidateGroups(s);
       let bestScore = scoreGroups(bestGroups);
 
@@ -691,7 +748,8 @@
         }
       }
 
-      return { groups: bestGroups, penaltyScore: bestScore };
+      const refined = improveGroupsBySwapping(bestGroups, fixedName, 300);
+      return { groups: refined.groups, penaltyScore: refined.score };
     }
 
     function showNotice(message, { warn = false, duration = 6000 } = {}) {
@@ -733,7 +791,6 @@
       }
     }
 
-    // 최대 볼륨(gain = 1.0) + 배음 겹침으로 또렷하게 울리는 차임
     function playChime(notes, gap = 0.24, duration = 0.28, volume = 1.0) {
       try {
         unlockAudio();
@@ -912,7 +969,9 @@
 
       const participants = s.participants || [];
       const totalSeats = (s.seatCounts || [4, 4]).reduce((sum, n) => sum + (Number(n) || 0), 0);
-      $('participantCountBadge').textContent = `총 ${participants.length}명 / ${totalSeats}석`;
+      const countBadge = $('participantCountBadge');
+      countBadge.textContent = `총 ${participants.length}명 / ${totalSeats}석`;
+      countBadge.classList.toggle('over', participants.length > totalSeats);
 
       const peopleEl = $('people');
       peopleEl.innerHTML = '';
@@ -1175,7 +1234,7 @@
         Number.isInteger(raw) && raw >= 1 && raw <= 600 ? raw : (state?.interval || sessionMinutes || 30);
 
       const now = Date.now();
-      const { groups, penaltyScore } = buildOptimalGroups(state, 140);
+      const { groups, penaltyScore } = buildOptimalGroups(state, 600);
       recordGroupsToHistory(groups);
 
       const groupSig = getGroupsSignature(groups);
