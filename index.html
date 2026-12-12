@@ -1,7 +1,4 @@
-💚
-
-
-
+💙
 <!doctype html>
 <html lang="ko">
 <head>
@@ -1054,8 +1051,8 @@
         render(merged);
         tick();
         $('adminMsg').textContent = fixedHostConfig.name
-          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 추첨 및 타이머를 시작합니다.`
-          : `자리 추첨 및 타이머를 시작합니다.`;
+          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 추첨 및 타이머를 시작했습니다.`
+          : `자리 추첨 및 타이머를 시작했습니다.`;
       } catch (e) {
         $('adminMsg').textContent = e.message;
         if (e.message.includes('인증')) logout();
