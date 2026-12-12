@@ -359,7 +359,7 @@
         <h2>현장 입장 PIN 설정</h2>
         <label class="label" for="adminPinInput">입장 PIN (비워두고 저장하면 PIN 해제)</label>
         <div class="inline">
-          <input class="field" id="adminPinInput" type="text" placeholder="예: 1212">
+          <input class="field" id="adminPinInput" type="text" placeholder="예: 1227">
           <button class="secondary" id="savePin" type="button">PIN 저장</button>
         </div>
         <div class="msg" id="pinStatusMsg">현재 PIN: 미설정</div>
@@ -440,13 +440,12 @@
     const MEET_HISTORY_KEY = 'sodam_meet_history_v1';
     const ACCESS_PIN_KEY = 'sodam_local_pin_v1';
     const VERIFIED_PIN_KEY = 'sodam_verified_pin_v1';
-    const MOVE_SECONDS = 60; // 자리 바꾸기 카운트다운 (1분)
+    const MOVE_SECONDS = 60;
 
     let token = sessionStorage.getItem('sodam_admin_token') || '';
     let state = null;
     let lastRevision = null;
 
-    // 각각 독립적으로 흐르는 타이머 타임스탬프
     let moveEndsAt = null;
     let sessionEndsAt = null;
     let sessionMinutes = 30;
@@ -487,9 +486,18 @@
 
     const $ = id => document.getElementById(id);
 
+    function applyServerPin(s) {
+      if (!s || typeof s !== 'object') return;
+      if ('accessPin' in s) {
+        const serverPin = typeof s.accessPin === 'string' ? s.accessPin.trim() : '';
+        setActivePin(serverPin);
+      }
+    }
+
     function getActivePin(s = state) {
-      const serverPin = typeof s?.accessPin === 'string' ? s.accessPin.trim() : '';
-      if (serverPin) return serverPin;
+      if (s && typeof s === 'object' && 'accessPin' in s) {
+        return typeof s.accessPin === 'string' ? s.accessPin.trim() : '';
+      }
       try {
         return String(localStorage.getItem(ACCESS_PIN_KEY) || '').trim();
       } catch {
@@ -1079,9 +1087,7 @@
     }
 
     function render(s, { isInitialLoad = false } = {}) {
-      if (typeof s?.accessPin === 'string') {
-        setActivePin(s.accessPin);
-      }
+      applyServerPin(s);
       state = s;
       updatePinGateUI(s);
 
@@ -1268,9 +1274,7 @@
           render(s, { isInitialLoad });
           tick();
         } else {
-          if (typeof s?.accessPin === 'string') {
-            setActivePin(s.accessPin);
-          }
+          applyServerPin(s);
           state = s;
           updatePinGateUI(s);
           syncTimersFromServerState(s, { groupsChanged: false, isInitialLoad: false });
@@ -1331,26 +1335,22 @@
 
     $('savePin').onclick = async () => {
       const pin = $('adminPinInput').value.trim();
-      setActivePin(pin);
-      if (pin) {
-        setVerifiedPin(pin);
-      } else {
-        setVerifiedPin('');
-      }
-      updatePinGateUI(state);
-
       try {
         const s = await request('/pin', 'POST', { accessPin: pin });
+        setActivePin(pin);
+        if (pin) {
+          setVerifiedPin(pin);
+        } else {
+          setVerifiedPin('');
+        }
         lastRevision = s.revision;
         render(s);
-      } catch {}
-
-      $('pinStatusMsg').textContent = pin
-        ? `현재 활성 PIN: ${pin} (저장됨)`
-        : '현재 PIN: 미설정 (PIN 해제됨)';
-      $('adminMsg').textContent = pin
-        ? `입장 PIN(${pin})이 설정되었습니다.`
-        : '입장 PIN이 해제되었습니다.';
+        $('adminMsg').textContent = pin
+          ? `입장 PIN(${pin})이 서버에 저장되었습니다.`
+          : '입장 PIN이 해제되었습니다.';
+      } catch (e) {
+        $('adminMsg').textContent = `서버 PIN 저장 실패(${e.message}) — 서버 /api/pin 반영 여부를 확인해 주세요.`;
+      }
     };
 
     $('adminEntry').onclick = () => {
