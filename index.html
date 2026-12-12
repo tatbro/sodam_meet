@@ -1,4 +1,3 @@
-💙
 <!doctype html>
 <html lang="ko">
 <head>
@@ -15,6 +14,7 @@
       --line: #e2dbd0;
       --green: #4c644d;
       --green2: #e6ede4;
+      --over-red: #e02424;
       --gold: #a67f47;
       --red: #c92a2a;
       --red-bg: #fff0f0;
@@ -126,8 +126,10 @@
       align-items: center;
       gap: 10px;
       margin-bottom: 16px;
+      flex-wrap: wrap;
     }
     .section-head h2 { margin: 0; }
+    .badges { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .tables {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
@@ -159,6 +161,12 @@
       background: var(--paper);
       padding: 5px 11px;
       border-radius: 999px;
+      transition: background .2s ease, color .2s ease;
+    }
+    .seat-badge.over {
+      background: var(--over-red);
+      color: #ffffff;
+      font-weight: 800;
     }
     .names { font-size: 20px; font-weight: 700; line-height: 1.9; white-space: pre-wrap; }
     .empty { text-align: center; font-size: 18px; font-weight: 650; color: var(--muted); padding: 30px 8px; }
@@ -301,7 +309,7 @@
       </div>
     </section>
 
-    <p class="note">배치는 랜덤이며 자동으로 업데이트됩니다.</p>
+    <p class="note">배치는 이전 만남 기록을 반영해 최대한 새로운 인연 위주로 배치됩니다.</p>
 
     <button class="admin-link" id="adminEntry" type="button">관리자 설정</button>
 
@@ -347,7 +355,10 @@
 
         <div class="section-head">
           <h2>참석자 명단 및 고정 테이블</h2>
-          <span class="pill" id="participantCountBadge">총 0명 / 8석</span>
+          <div class="badges">
+            <span class="pill" id="roundBadge">0라운드 완료</span>
+            <span class="pill" id="participantCountBadge">총 0명 / 8석</span>
+          </div>
         </div>
 
         <div class="inline">
@@ -375,6 +386,7 @@
 
         <div class="row">
           <button id="shuffle" type="button">자리 추첨 및 타이머 시작</button>
+          <button class="secondary" id="resetHistory" type="button">만남 기록 초기화</button>
           <button class="danger" id="clearPeople" type="button">명단 비우기</button>
         </div>
 
@@ -388,17 +400,19 @@
   <script>
     const API = '/api';
     const FIXED_HOST_KEY = 'sodam_fixed_host_v1';
+    const MEET_HISTORY_KEY = 'sodam_meet_history_v1';
     const MOVE_SECONDS = 60; // 자리 바꾸기 카운트다운 (1분)
 
     let token = sessionStorage.getItem('sodam_admin_token') || '';
     let state = null;
-    let lastRevision = 0;
+    let lastRevision = null;
 
     // 각각 독립적으로 흐르는 타이머 타임스탬프
     let moveEndsAt = null;
     let sessionEndsAt = null;
     let sessionMinutes = 30;
     let timerActive = false;
+    let activeCycleSig = '';
 
     let lastEndAlert = null;
     let lastWarnEndsAt = null;
@@ -419,15 +433,85 @@
       return { name: '', tableIndex: 0 };
     })();
 
+    let meetHistory = (() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(MEET_HISTORY_KEY) || 'null');
+        if (saved && typeof saved.pairs === 'object' && saved.pairs !== null) {
+          return {
+            rounds: Math.max(0, Number(saved.rounds) || 0),
+            pairs: saved.pairs
+          };
+        }
+      } catch {}
+      return { rounds: 0, pairs: {} };
+    })();
+
     const $ = id => document.getElementById(id);
 
-    function startTwoStageTimer(minutes) {
+    function saveMeetHistory() {
+      localStorage.setItem(MEET_HISTORY_KEY, JSON.stringify(meetHistory));
+      updateRoundBadge();
+    }
+
+    function updateRoundBadge() {
+      const badge = $('roundBadge');
+      if (badge) {
+        badge.textContent = `${meetHistory.rounds}라운드 완료`;
+      }
+    }
+
+    function getPairKey(a, b) {
+      return [String(a).trim(), String(b).trim()].sort((x, y) => x.localeCompare(y, 'ko')).join('::');
+    }
+
+    function getPairCount(a, b) {
+      if (!a || !b || a === b) return 0;
+      return Number(meetHistory.pairs[getPairKey(a, b)] || 0);
+    }
+
+    function scoreGroups(groups) {
+      let score = 0;
+      for (const g of groups) {
+        const members = g.members || [];
+        for (let i = 0; i < members.length; i++) {
+          for (let j = i + 1; j < members.length; j++) {
+            const count = getPairCount(members[i], members[j]);
+            if (count === 1) {
+              score += 100;
+            } else if (count > 1) {
+              score += 100 * Math.pow(3, count - 1);
+            }
+          }
+        }
+      }
+      return score;
+    }
+
+    function recordGroupsToHistory(groups) {
+      let hasAnyMember = false;
+      for (const g of groups) {
+        const members = g.members || [];
+        if (members.length > 0) hasAnyMember = true;
+        for (let i = 0; i < members.length; i++) {
+          for (let j = i + 1; j < members.length; j++) {
+            const key = getPairKey(members[i], members[j]);
+            meetHistory.pairs[key] = (Number(meetHistory.pairs[key]) || 0) + 1;
+          }
+        }
+      }
+      if (hasAnyMember) {
+        meetHistory.rounds += 1;
+        saveMeetHistory();
+      }
+    }
+
+    function startTwoStageTimer(minutes, baseNow = Date.now(), cycleSig = '') {
       const mins = Math.max(1, Math.min(600, Number(minutes) || 30));
-      const now = Date.now();
       sessionMinutes = mins;
-      moveEndsAt = now + MOVE_SECONDS * 1000;
+      moveEndsAt = baseNow + MOVE_SECONDS * 1000;
       sessionEndsAt = moveEndsAt + mins * 60 * 1000;
       timerActive = true;
+      if (cycleSig) activeCycleSig = cycleSig;
       lastMovePhaseEndsAt = null;
       lastWarnEndsAt = null;
       lastEndAlert = null;
@@ -437,35 +521,66 @@
       timerActive = false;
       moveEndsAt = null;
       sessionEndsAt = null;
+      activeCycleSig = '';
     }
 
-    function syncTimersFromServerState(s) {
+    function syncTimersFromServerState(s, { groupsChanged = false, isInitialLoad = false } = {}) {
       if (!s) return;
-      if (typeof s.interval === 'number' && s.interval >= 1) {
-        sessionMinutes = s.interval;
-      }
+      const now = Date.now();
+      const mins = typeof s.interval === 'number' && s.interval >= 1
+        ? Math.min(600, Math.round(s.interval))
+        : sessionMinutes;
+      sessionMinutes = mins;
 
-      if (s.running === false && !timerActive) {
-        stopTwoStageTimer();
+      const hasGroups = Array.isArray(s.groups) && s.groups.some(g => (g.members || []).length > 0);
+      const groupSig = getGroupsSignature(s.groups);
+
+      // 새 자리 배치가 들어왔을 때는 서버 running 여부와 무관하게 1분 자리이동 + 본 세션 타이머를 즉시 시작
+      if (groupsChanged && hasGroups) {
+        startTwoStageTimer(mins, now, groupSig);
         return;
       }
 
-      if (typeof s.endsAt === 'number' && s.endsAt > 0) {
-        const totalCycleMs = (sessionMinutes * 60 + MOVE_SECONDS) * 1000;
-        const inferredMoveEnds = s.endsAt - sessionMinutes * 60 * 1000;
-        if (inferredMoveEnds > Date.now() - 5000 && inferredMoveEnds <= Date.now() + MOVE_SECONDS * 1000 + 2000) {
-          moveEndsAt = inferredMoveEnds;
+      // 명시적 정지 상태이고 새 배치도 아닌 경우
+      if (s.running === false) {
+        if (!timerActive || (sessionEndsAt && now >= sessionEndsAt)) {
+          stopTwoStageTimer();
+        }
+        return;
+      }
+
+      // 서버에 유효한 endsAt이 있는 경우 동기화
+      if (typeof s.endsAt === 'number' && s.endsAt > now) {
+        const sessionMs = mins * 60 * 1000;
+        const inferredMoveEnds = s.endsAt - sessionMs;
+
+        // 서버가 (세션시간 + 60초) 기준으로 endsAt을 내려준 경우 -> 남은 1분 구간을 붉은 카운트다운으로 표시
+        if (inferredMoveEnds > now - 1000 && inferredMoveEnds <= now + MOVE_SECONDS * 1000 + 3000) {
+          if (!moveEndsAt || Math.abs(moveEndsAt - inferredMoveEnds) > 2500) {
+            moveEndsAt = inferredMoveEnds;
+          }
           sessionEndsAt = s.endsAt;
           timerActive = true;
-        } else if (s.endsAt > Date.now() - totalCycleMs) {
-          if (!sessionEndsAt || Math.abs(sessionEndsAt - s.endsAt) > 2000) {
-            sessionEndsAt = s.endsAt;
-            if (!moveEndsAt || moveEndsAt >= sessionEndsAt) {
-              moveEndsAt = null;
-            }
-            timerActive = true;
-          }
+          activeCycleSig = groupSig;
+          return;
         }
+
+        // 일반 참석자가 새 라운드 추첨 직후 첫 로드한 경우 -> 1분 자리이동부터 시작
+        if (isInitialLoad && hasGroups && activeCycleSig !== groupSig) {
+          startTwoStageTimer(mins, now, groupSig);
+          return;
+        }
+
+        // 이미 1분 자리이동이 진행 중이면 본 세션 종료시각만 갱신하고 1분 단계는 유지
+        if (moveEndsAt && now < moveEndsAt) {
+          sessionEndsAt = Math.max(s.endsAt, moveEndsAt + sessionMs);
+          timerActive = true;
+          return;
+        }
+
+        sessionEndsAt = s.endsAt;
+        timerActive = true;
+        activeCycleSig = groupSig;
       }
     }
 
@@ -513,7 +628,7 @@
         : '고정석이 설정되지 않았습니다. 모두 무작위 추첨으로 배치됩니다.';
     }
 
-    function buildFixedAwareGroups(s) {
+    function buildSingleCandidateGroups(s) {
       const participants = [...(s?.participants || [])];
       const tableCount = Math.max(1, Number(s?.tableCount || s?.groups?.length || 2));
       const seatCounts = Array.from({ length: tableCount }, (_, i) => {
@@ -562,6 +677,23 @@
       return groups;
     }
 
+    function buildOptimalGroups(s, trials = 140) {
+      let bestGroups = buildSingleCandidateGroups(s);
+      let bestScore = scoreGroups(bestGroups);
+
+      for (let t = 1; t < trials; t++) {
+        if (bestScore === 0) break;
+        const candidate = buildSingleCandidateGroups(s);
+        const candidateScore = scoreGroups(candidate);
+        if (candidateScore < bestScore) {
+          bestScore = candidateScore;
+          bestGroups = candidate;
+        }
+      }
+
+      return { groups: bestGroups, penaltyScore: bestScore };
+    }
+
     function showNotice(message, { warn = false, duration = 6000 } = {}) {
       const banner = $('noticeBanner');
       $('noticeText').textContent = message;
@@ -601,7 +733,8 @@
       }
     }
 
-    function playChime(notes, gap = 0.26, duration = 0.22, volume = 0.24) {
+    // 최대 볼륨(gain = 1.0) + 배음 겹침으로 또렷하게 울리는 차임
+    function playChime(notes, gap = 0.24, duration = 0.28, volume = 1.0) {
       try {
         unlockAudio();
         if (!audioCtx) return;
@@ -609,34 +742,38 @@
 
         notes.forEach((freq, idx) => {
           const start = now + idx * gap;
-          const osc = audioCtx.createOscillator();
-          const gain = audioCtx.createGain();
 
-          osc.type = 'sine';
-          osc.frequency.setValueAtTime(freq, start);
+          [1, 2].forEach((mult, layerIdx) => {
+            const osc = audioCtx.createOscillator();
+            const gain = audioCtx.createGain();
 
-          gain.gain.setValueAtTime(0.0001, start);
-          gain.gain.exponentialRampToValueAtTime(volume, start + 0.02);
-          gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
+            osc.type = layerIdx === 0 ? 'triangle' : 'sine';
+            osc.frequency.setValueAtTime(freq * mult, start);
 
-          osc.connect(gain);
-          gain.connect(audioCtx.destination);
+            const layerVol = layerIdx === 0 ? volume : volume * 0.55;
+            gain.gain.setValueAtTime(0.0001, start);
+            gain.gain.exponentialRampToValueAtTime(Math.min(1.0, layerVol), start + 0.015);
+            gain.gain.exponentialRampToValueAtTime(0.0001, start + duration);
 
-          osc.start(start);
-          osc.stop(start + duration + 0.02);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+
+            osc.start(start);
+            osc.stop(start + duration + 0.02);
+          });
         });
       } catch {}
     }
 
     function playWarnSound() {
-      playChime([783.99, 987.77], 0.18, 0.14, 0.16);
+      playChime([880, 1174.66, 1318.51], 0.16, 0.22, 1.0);
     }
 
     function playEndAlarm() {
-      playChime([880, 1174.66, 880, 1174.66], 0.25, 0.22, 0.28);
+      playChime([987.77, 1318.51, 987.77, 1318.51, 1567.98], 0.22, 0.28, 1.0);
       if (navigator.vibrate) {
         try {
-          navigator.vibrate([300, 150, 300, 150, 400]);
+          navigator.vibrate([400, 150, 400, 150, 500]);
         } catch {}
       }
     }
@@ -644,8 +781,8 @@
     $('soundToggle').onclick = () => {
       const ok = unlockAudio();
       if (ok) {
-        playChime([659.25, 880], 0.15, 0.12, 0.14);
-        showNotice('알림이 활성화되었습니다.', {
+        playChime([880, 1174.66], 0.14, 0.18, 1.0);
+        showNotice('알림이 최대 음량으로 활성화되었습니다.', {
           duration: 3500
         });
       }
@@ -710,15 +847,17 @@
       })));
     }
 
-    function render(s) {
+    function render(s, { isInitialLoad = false } = {}) {
       state = s;
-      syncTimersFromServerState(s);
 
       const nextSig = getGroupsSignature(s.groups);
-      const groupsChanged = lastGroupsSignature !== null && lastGroupsSignature !== nextSig;
+      const hasMembers = Array.isArray(s.groups) && s.groups.some(g => (g.members || []).length > 0);
+      const groupsChanged = lastGroupsSignature !== null && lastGroupsSignature !== nextSig && hasMembers;
       lastGroupsSignature = nextSig;
 
-      if (groupsChanged && (s.groups || []).length > 0) {
+      syncTimersFromServerState(s, { groupsChanged, isInitialLoad });
+
+      if (groupsChanged) {
         showNotice('배정된 자리로 이동해 주세요! 곧이어 새로운 세션이 시작됩니다.', {
           warn: true,
           duration: 8000
@@ -742,8 +881,11 @@
           h3.textContent = g.name || `${i + 1}번 테이블`;
 
           const badge = document.createElement('span');
-          badge.className = 'seat-badge';
           const count = (g.members || []).length;
+          const cap = Number(g.capacity);
+          const hasCap = Number.isFinite(cap) && cap > 0;
+          const isOver = hasCap && count > cap;
+          badge.className = isOver ? 'seat-badge over' : 'seat-badge';
           badge.textContent = g.capacity ? `${count}/${g.capacity}석` : `${count}명`;
 
           head.append(h3, badge);
@@ -758,6 +900,8 @@
       }
 
       if ($('controls').classList.contains('hidden')) return;
+
+      updateRoundBadge();
 
       if (document.activeElement !== $('customInterval')) {
         $('customInterval').value = String(s.interval || sessionMinutes || 30);
@@ -818,14 +962,14 @@
       if (moveEndsAt && now < moveEndsAt) {
         const moveMs = Math.max(0, moveEndsAt - now);
         timerCard.classList.add('soon');
-        labelEl.textContent = '카운트다운 (1분)';
+        labelEl.textContent = '자리 이동 카운트다운 (1분)';
         clockEl.textContent = formatClock(moveMs);
         statusEl.textContent = '배정된 자리로 이동해 주세요! 곧이어 새로운 세션이 시작됩니다.';
 
         if (lastMovePhaseEndsAt !== moveEndsAt) {
           lastMovePhaseEndsAt = moveEndsAt;
           playWarnSound();
-          showNotice('1분 동안 자리 이동해 주세요.', {
+          showNotice('1분 동안 배정된 자리로 이동해 주세요.', {
             warn: true,
             duration: 7000
           });
@@ -879,12 +1023,14 @@
     async function refresh() {
       try {
         const s = await request('/state');
-        if (!state || s.revision !== lastRevision) {
+        const isInitialLoad = state === null;
+        if (isInitialLoad || s.revision !== lastRevision) {
           lastRevision = s.revision;
-          render(s);
+          render(s, { isInitialLoad });
+          tick();
         } else {
           state = s;
-          syncTimersFromServerState(s);
+          syncTimersFromServerState(s, { groupsChanged: false, isInitialLoad: false });
         }
       } catch {
         if (!timerActive) {
@@ -898,7 +1044,7 @@
         const s = await request(path, 'POST', body);
         lastRevision = s.revision;
         render(s);
-        $('adminMsg').textContent = '카운트다운을 시작합니다.';
+        $('adminMsg').textContent = '저장되었습니다.';
         return s;
       } catch (e) {
         $('adminMsg').textContent = e.message;
@@ -1013,6 +1159,13 @@
       if (e.key === 'Enter') $('addName').click();
     });
 
+    $('resetHistory').onclick = () => {
+      if (!confirm('지금까지 누적된 라운드 및 만남 기록을 초기화할까요?')) return;
+      meetHistory = { rounds: 0, pairs: {} };
+      saveMeetHistory();
+      $('adminMsg').textContent = '만남 기록이 초기화되었습니다.';
+    };
+
     $('shuffle').onclick = async () => {
       if (!state) return;
       unlockAudio();
@@ -1021,11 +1174,13 @@
       const mins =
         Number.isInteger(raw) && raw >= 1 && raw <= 600 ? raw : (state?.interval || sessionMinutes || 30);
 
-      // 즉시 자리 바꾸기(1분) -> 실제 세션(mins분) 두 단계 타이머 시작
-      startTwoStageTimer(mins);
-      tick();
+      const now = Date.now();
+      const { groups, penaltyScore } = buildOptimalGroups(state, 140);
+      recordGroupsToHistory(groups);
 
-      const groups = buildFixedAwareGroups(state);
+      const groupSig = getGroupsSignature(groups);
+      startTwoStageTimer(mins, now, groupSig);
+      tick();
 
       try {
         let s;
@@ -1034,6 +1189,7 @@
             groups,
             interval: mins,
             startTimer: true,
+            moveEndsAt,
             endsAt: sessionEndsAt
           });
         } catch {
@@ -1042,17 +1198,25 @@
 
         const merged = {
           ...s,
+          groups: s.groups || groups,
           interval: mins,
           running: true,
+          moveEndsAt,
           endsAt: sessionEndsAt
         };
 
+        lastGroupsSignature = getGroupsSignature(merged.groups);
         lastRevision = merged.revision;
         render(merged);
         tick();
+
+        const repeatNote = penaltyScore === 0
+          ? '중복 만남 없이 배치됨'
+          : `중복 만남 최소화 적용(${meetHistory.rounds}라운드 기준)`;
+
         $('adminMsg').textContent = fixedHostConfig.name
-          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 추첨 및 타이머를 시작했습니다.`
-          : `자리 추첨 및 타이머를 시작했습니다.`;
+          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 추첨 및 타이머를 시작했습니다. (${repeatNote})`
+          : `자리 추첨 및 타이머를 시작했습니다. (${repeatNote})`;
       } catch (e) {
         $('adminMsg').textContent = e.message;
         if (e.message.includes('인증')) logout();
@@ -1065,8 +1229,9 @@
       }
     };
 
+    updateRoundBadge();
     refresh();
-    setInterval(refresh, 3000);
+    setInterval(refresh, 2000);
     setInterval(tick, 250);
   </script>
 </body>
