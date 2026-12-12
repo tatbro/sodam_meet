@@ -14,6 +14,8 @@
       --line: #e2dbd0;
       --green: #4c644d;
       --green2: #e6ede4;
+      --full-green: #1ea846;
+      --over-red: #e02424;
       --gold: #a67f47;
       --red: #c92a2a;
       --red-bg: #fff0f0;
@@ -125,8 +127,10 @@
       align-items: center;
       gap: 10px;
       margin-bottom: 16px;
+      flex-wrap: wrap;
     }
     .section-head h2 { margin: 0; }
+    .badges { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
     .tables {
       display: grid;
       grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
@@ -158,6 +162,17 @@
       background: var(--paper);
       padding: 5px 11px;
       border-radius: 999px;
+      transition: background .2s ease, color .2s ease;
+    }
+    .seat-badge.full {
+      background: var(--full-green);
+      color: #ffffff;
+      font-weight: 800;
+    }
+    .seat-badge.over {
+      background: var(--over-red);
+      color: #ffffff;
+      font-weight: 800;
     }
     .names { font-size: 20px; font-weight: 700; line-height: 1.9; white-space: pre-wrap; }
     .empty { text-align: center; font-size: 18px; font-weight: 650; color: var(--muted); padding: 30px 8px; }
@@ -300,7 +315,7 @@
       </div>
     </section>
 
-    <p class="note">배치는 랜덤이며 자동으로 업데이트됩니다.</p>
+    <p class="note">배치는 이전 만남 기록을 반영해 최대한 새로운 인연 위주로 배치됩니다.</p>
 
     <button class="admin-link" id="adminEntry" type="button">관리자 설정</button>
 
@@ -346,7 +361,10 @@
 
         <div class="section-head">
           <h2>참석자 명단 및 고정 테이블</h2>
-          <span class="pill" id="participantCountBadge">총 0명 / 8석</span>
+          <div class="badges">
+            <span class="pill" id="roundBadge">0라운드 완료</span>
+            <span class="pill" id="participantCountBadge">총 0명 / 8석</span>
+          </div>
         </div>
 
         <div class="inline">
@@ -374,6 +392,7 @@
 
         <div class="row">
           <button id="shuffle" type="button">자리 추첨 및 타이머 시작</button>
+          <button class="secondary" id="resetHistory" type="button">만남 기록 초기화</button>
           <button class="danger" id="clearPeople" type="button">명단 비우기</button>
         </div>
 
@@ -387,6 +406,7 @@
   <script>
     const API = '/api';
     const FIXED_HOST_KEY = 'sodam_fixed_host_v1';
+    const MEET_HISTORY_KEY = 'sodam_meet_history_v1';
     const MOVE_SECONDS = 60; // 자리 바꾸기 카운트다운 (1분)
 
     let token = sessionStorage.getItem('sodam_admin_token') || '';
@@ -418,7 +438,78 @@
       return { name: '', tableIndex: 0 };
     })();
 
+    let meetHistory = (() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(MEET_HISTORY_KEY) || 'null');
+        if (saved && typeof saved.pairs === 'object' && saved.pairs !== null) {
+          return {
+            rounds: Math.max(0, Number(saved.rounds) || 0),
+            pairs: saved.pairs
+          };
+        }
+      } catch {}
+      return { rounds: 0, pairs: {} };
+    })();
+
     const $ = id => document.getElementById(id);
+
+    function saveMeetHistory() {
+      localStorage.setItem(MEET_HISTORY_KEY, JSON.stringify(meetHistory));
+      updateRoundBadge();
+    }
+
+    function updateRoundBadge() {
+      const badge = $('roundBadge');
+      if (badge) {
+        badge.textContent = `${meetHistory.rounds}라운드 완료`;
+      }
+    }
+
+    function getPairKey(a, b) {
+      return [String(a).trim(), String(b).trim()].sort((x, y) => x.localeCompare(y, 'ko')).join('::');
+    }
+
+    function getPairCount(a, b) {
+      if (!a || !b || a === b) return 0;
+      return Number(meetHistory.pairs[getPairKey(a, b)] || 0);
+    }
+
+    function scoreGroups(groups) {
+      let score = 0;
+      for (const g of groups) {
+        const members = g.members || [];
+        for (let i = 0; i < members.length; i++) {
+          for (let j = i + 1; j < members.length; j++) {
+            const count = getPairCount(members[i], members[j]);
+            // 한 번이라도 만난 사이는 크게 감점(벌점)하고, 여러 번 만난 사이는 기하급수적으로 감점
+            if (count === 1) {
+              score += 100;
+            } else if (count > 1) {
+              score += 100 * Math.pow(3, count - 1);
+            }
+          }
+        }
+      }
+      return score;
+    }
+
+    function recordGroupsToHistory(groups) {
+      let hasAnyMember = false;
+      for (const g of groups) {
+        const members = g.members || [];
+        if (members.length > 0) hasAnyMember = true;
+        for (let i = 0; i < members.length; i++) {
+          for (let j = i + 1; j < members.length; j++) {
+            const key = getPairKey(members[i], members[j]);
+            meetHistory.pairs[key] = (Number(meetHistory.pairs[key]) || 0) + 1;
+          }
+        }
+      }
+      if (hasAnyMember) {
+        meetHistory.rounds += 1;
+        saveMeetHistory();
+      }
+    }
 
     function startTwoStageTimer(minutes) {
       const mins = Math.max(1, Math.min(600, Number(minutes) || 30));
@@ -512,7 +603,7 @@
         : '고정석이 설정되지 않았습니다. 모두 무작위 추첨으로 배치됩니다.';
     }
 
-    function buildFixedAwareGroups(s) {
+    function buildSingleCandidateGroups(s) {
       const participants = [...(s?.participants || [])];
       const tableCount = Math.max(1, Number(s?.tableCount || s?.groups?.length || 2));
       const seatCounts = Array.from({ length: tableCount }, (_, i) => {
@@ -559,6 +650,23 @@
       }
 
       return groups;
+    }
+
+    function buildOptimalGroups(s, trials = 140) {
+      let bestGroups = buildSingleCandidateGroups(s);
+      let bestScore = scoreGroups(bestGroups);
+
+      for (let t = 1; t < trials; t++) {
+        if (bestScore === 0) break;
+        const candidate = buildSingleCandidateGroups(s);
+        const candidateScore = scoreGroups(candidate);
+        if (candidateScore < bestScore) {
+          bestScore = candidateScore;
+          bestGroups = candidate;
+        }
+      }
+
+      return { groups: bestGroups, penaltyScore: bestScore };
     }
 
     function showNotice(message, { warn = false, duration = 6000 } = {}) {
@@ -741,8 +849,14 @@
           h3.textContent = g.name || `${i + 1}번 테이블`;
 
           const badge = document.createElement('span');
-          badge.className = 'seat-badge';
           const count = (g.members || []).length;
+          const cap = Number(g.capacity);
+          const hasCap = Number.isFinite(cap) && cap > 0;
+          const isOver = hasCap && count > cap;
+          const isFull = hasCap && count === cap;
+          badge.className = isOver
+            ? 'seat-badge over'
+            : (isFull ? 'seat-badge full' : 'seat-badge');
           badge.textContent = g.capacity ? `${count}/${g.capacity}석` : `${count}명`;
 
           head.append(h3, badge);
@@ -757,6 +871,8 @@
       }
 
       if ($('controls').classList.contains('hidden')) return;
+
+      updateRoundBadge();
 
       if (document.activeElement !== $('customInterval')) {
         $('customInterval').value = String(s.interval || sessionMinutes || 30);
@@ -1012,6 +1128,13 @@
       if (e.key === 'Enter') $('addName').click();
     });
 
+    $('resetHistory').onclick = () => {
+      if (!confirm('지금까지 누적된 라운드 및 만남 기록을 초기화할까요?')) return;
+      meetHistory = { rounds: 0, pairs: {} };
+      saveMeetHistory();
+      $('adminMsg').textContent = '만남 기록이 초기화되었습니다.';
+    };
+
     $('shuffle').onclick = async () => {
       if (!state) return;
       unlockAudio();
@@ -1024,7 +1147,8 @@
       startTwoStageTimer(mins);
       tick();
 
-      const groups = buildFixedAwareGroups(state);
+      const { groups, penaltyScore } = buildOptimalGroups(state, 140);
+      recordGroupsToHistory(groups);
 
       try {
         let s;
@@ -1049,9 +1173,14 @@
         lastRevision = merged.revision;
         render(merged);
         tick();
+
+        const repeatNote = penaltyScore === 0
+          ? '중복 만남 없이 배치됨'
+          : `중복 만남 최소화 적용(${meetHistory.rounds}라운드 기준)`;
+
         $('adminMsg').textContent = fixedHostConfig.name
-          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 추첨 및 타이머를 시작했습니다.`
-          : `자리 추첨 및 타이머를 시작했습니다.`;
+          ? `${fixedHostConfig.name}님은 ${fixedHostConfig.tableIndex + 1}번 테이블에 고정하고 추첨 및 타이머를 시작했습니다. (${repeatNote})`
+          : `자리 추첨 및 타이머를 시작했습니다. (${repeatNote})`;
       } catch (e) {
         $('adminMsg').textContent = e.message;
         if (e.message.includes('인증')) logout();
@@ -1064,6 +1193,7 @@
       }
     };
 
+    updateRoundBadge();
     refresh();
     setInterval(refresh, 3000);
     setInterval(tick, 250);
