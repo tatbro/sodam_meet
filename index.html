@@ -284,6 +284,15 @@
       color: #ffffff;
       font-weight: 800;
     }
+    .pin-gate {
+      background: var(--card);
+      border: 1.5px solid var(--line);
+      border-radius: 20px;
+      padding: 26px 24px;
+      margin-top: 18px;
+    }
+    .pin-gate h2 { margin: 0 0 8px; font-size: 22px; font-weight: 800; }
+    .pin-gate p { margin: 0 0 16px; color: var(--muted); font-size: 17px; font-weight: 600; }
   </style>
 </head>
 <body>
@@ -299,23 +308,35 @@
       <button class="notice-close" id="closeNotice" type="button" aria-label="알림 닫기">×</button>
     </div>
 
-    <section class="timer" id="timerCard">
-      <div class="timer-top">
-        <small id="timerLabel">세션 남은 시간</small>
-        <button class="sound-btn" id="soundToggle" type="button">알림 켜기</button>
+    <section class="pin-gate hidden" id="pinGate">
+      <h2>현장 입장 PIN 입력</h2>
+      <p>오늘 모임 현장에서 안내된 입장 PIN을 입력해 주세요.</p>
+      <div class="inline">
+        <input class="field" id="memberPinInput" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="입장 PIN 입력">
+        <button id="submitMemberPin" type="button">입장하기</button>
       </div>
-      <div class="time" id="clock">--:--</div>
-      <div class="status" id="timerStatus">세션이 시작되면 카운트다운이 표시됩니다.</div>
+      <div class="msg" id="pinGateMsg"></div>
     </section>
 
-    <section class="panel">
-      <h2>자리 배치</h2>
-      <div id="tables" class="tables">
-        <div class="empty">아직 배치가 등록되지 않았습니다.</div>
-      </div>
-    </section>
+    <div id="memberContent">
+      <section class="timer" id="timerCard">
+        <div class="timer-top">
+          <small id="timerLabel">세션 남은 시간</small>
+          <button class="sound-btn" id="soundToggle" type="button">알림 켜기</button>
+        </div>
+        <div class="time" id="clock">--:--</div>
+        <div class="status" id="timerStatus">세션이 시작되면 카운트다운이 표시됩니다.</div>
+      </section>
 
-    <p class="note">배치는 이전 만남 기록을 반영해 최대한 새로운 인연 위주로 배치됩니다.</p>
+      <section class="panel">
+        <h2>자리 배치</h2>
+        <div id="tables" class="tables">
+          <div class="empty">아직 배치가 등록되지 않았습니다.</div>
+        </div>
+      </section>
+
+      <p class="note">배치는 이전 만남 기록을 반영해 최대한 새로운 인연 위주로 배치됩니다.</p>
+    </div>
 
     <button class="admin-link" id="adminEntry" type="button">관리자 설정</button>
 
@@ -335,6 +356,16 @@
       </div>
 
       <div id="controls" class="hidden">
+        <h2>현장 입장 PIN 설정</h2>
+        <label class="label" for="adminPinInput">입장 PIN (비워두고 저장하면 PIN 해제)</label>
+        <div class="inline">
+          <input class="field" id="adminPinInput" type="text" placeholder="예: 1212">
+          <button class="secondary" id="savePin" type="button">PIN 저장</button>
+        </div>
+        <div class="msg" id="pinStatusMsg">현재 PIN: 미설정</div>
+
+        <div class="divider"></div>
+
         <h2>테이블 및 자릿수 설정</h2>
         <div class="inline">
           <input class="field" id="tableCountInput" type="number" min="1" max="30" placeholder="테이블 수 (예: 3)">
@@ -407,6 +438,8 @@
     const API = '/api';
     const FIXED_HOST_KEY = 'sodam_fixed_host_v1';
     const MEET_HISTORY_KEY = 'sodam_meet_history_v1';
+    const ACCESS_PIN_KEY = 'sodam_local_pin_v1';
+    const VERIFIED_PIN_KEY = 'sodam_verified_pin_v1';
     const MOVE_SECONDS = 60; // 자리 바꾸기 카운트다운 (1분)
 
     let token = sessionStorage.getItem('sodam_admin_token') || '';
@@ -454,6 +487,65 @@
 
     const $ = id => document.getElementById(id);
 
+    function getActivePin(s = state) {
+      const serverPin = typeof s?.accessPin === 'string' ? s.accessPin.trim() : '';
+      if (serverPin) return serverPin;
+      try {
+        return String(localStorage.getItem(ACCESS_PIN_KEY) || '').trim();
+      } catch {
+        return '';
+      }
+    }
+
+    function setActivePin(pin) {
+      const clean = String(pin || '').trim();
+      try {
+        if (clean) {
+          localStorage.setItem(ACCESS_PIN_KEY, clean);
+        } else {
+          localStorage.removeItem(ACCESS_PIN_KEY);
+        }
+      } catch {}
+    }
+
+    function getVerifiedPin() {
+      try {
+        return String(localStorage.getItem(VERIFIED_PIN_KEY) || '').trim();
+      } catch {
+        return '';
+      }
+    }
+
+    function setVerifiedPin(pin) {
+      try {
+        if (pin) {
+          localStorage.setItem(VERIFIED_PIN_KEY, String(pin).trim());
+        } else {
+          localStorage.removeItem(VERIFIED_PIN_KEY);
+        }
+      } catch {}
+    }
+
+    function isMemberUnlocked(s = state) {
+      if (token) return true;
+      const requiredPin = getActivePin(s);
+      if (!requiredPin) return true;
+      return getVerifiedPin() === requiredPin;
+    }
+
+    function updatePinGateUI(s = state) {
+      const unlocked = isMemberUnlocked(s);
+      const requiredPin = getActivePin(s);
+      $('pinGate').classList.toggle('hidden', unlocked);
+      $('memberContent').classList.toggle('hidden', !unlocked);
+
+      if ($('pinStatusMsg')) {
+        $('pinStatusMsg').textContent = requiredPin
+          ? `현재 활성 PIN: ${requiredPin} (일치하는 PIN을 입력한 기기만 배치표 조회 가능)`
+          : '현재 PIN: 미설정 (누구나 배치표 조회 가능)';
+      }
+    }
+
     function saveMeetHistory() {
       localStorage.setItem(MEET_HISTORY_KEY, JSON.stringify(meetHistory));
       updateRoundBadge();
@@ -475,7 +567,6 @@
       return Number(meetHistory.pairs[getPairKey(a, b)] || 0);
     }
 
-    // 배치 전체의 중복 만남 점수 계산 (낮을수록 안 만나본 조합 위주)
     function scoreGroups(groups) {
       let score = 0;
       for (const g of groups) {
@@ -685,7 +776,6 @@
       return groups;
     }
 
-    // 고정석 외 인원들의 자리를 맞바꾸며 만남 점수가 줄어드는 교환을 반복 적용
     function optimizeByRepeatedSwaps(groups, fixedName, maxRounds = 12) {
       let current = groups.map(g => ({ ...g, members: [...(g.members || [])] }));
       let bestScore = scoreGroups(current);
@@ -704,7 +794,6 @@
           }
         }
 
-        // 모든 교환 쌍을 순회하며 점수가 줄어드는 교환을 반복 적용
         let foundBetter = true;
         while (foundBetter && bestScore > 0) {
           foundBetter = false;
@@ -731,7 +820,6 @@
           }
         }
 
-        // 국소 최적에 걸렸을 때 임의 2쌍을 흔든 뒤 다시 하강 교환 시도
         if (!improvedInRound && slots.length >= 4) {
           const backup = current.map(g => ({ ...g, members: [...(g.members || [])] }));
           const backupScore = bestScore;
@@ -784,7 +872,6 @@
       return { groups: current, score: bestScore };
     }
 
-    // 무작위 후보 1,200개를 뽑아 가장 좋은 배치를 고른 뒤 반복 교환 최적화 수행
     function buildOptimalGroups(s, trials = 1200) {
       const { fixedName } = getFixedTarget(s);
       let bestGroups = buildSingleCandidateGroups(s);
@@ -805,6 +892,7 @@
     }
 
     function showNotice(message, { warn = false, duration = 6000 } = {}) {
+      if (!isMemberUnlocked()) return;
       const banner = $('noticeBanner');
       $('noticeText').textContent = message;
       banner.classList.toggle('warn', warn);
@@ -843,8 +931,8 @@
       }
     }
 
-    // 최대 출력(gain = 1.0) + 요란한 3중 파형(sawtooth + square + triangle) 비상/알림음
     function playLoudSiren(steps, stepDur = 0.14, gap = 0.16, peakGain = 1.0) {
+      if (!isMemberUnlocked()) return;
       try {
         unlockAudio();
         if (!audioCtx) return;
@@ -991,7 +1079,11 @@
     }
 
     function render(s, { isInitialLoad = false } = {}) {
+      if (typeof s?.accessPin === 'string') {
+        setActivePin(s.accessPin);
+      }
       state = s;
+      updatePinGateUI(s);
 
       const nextSig = getGroupsSignature(s.groups);
       const hasMembers = Array.isArray(s.groups) && s.groups.some(g => (g.members || []).length > 0);
@@ -1045,7 +1137,11 @@
       if ($('controls').classList.contains('hidden')) return;
 
       updateRoundBadge();
+      updatePinGateUI(s);
 
+      if (document.activeElement !== $('adminPinInput')) {
+        $('adminPinInput').value = getActivePin(s);
+      }
       if (document.activeElement !== $('customInterval')) {
         $('customInterval').value = String(s.interval || sessionMinutes || 30);
       }
@@ -1103,7 +1199,6 @@
 
       const now = Date.now();
 
-      // 1단계: 자리 바꾸기 카운트다운 (1분 / 60초)
       if (moveEndsAt && now < moveEndsAt) {
         const moveMs = Math.max(0, moveEndsAt - now);
         timerCard.classList.add('soon');
@@ -1122,7 +1217,6 @@
         return;
       }
 
-      // 2단계: 실제 세션 카운트다운
       const targetEnd = sessionEndsAt || now;
       const ms = Math.max(0, targetEnd - now);
       const totalSec = Math.ceil(ms / 1000);
@@ -1174,10 +1268,15 @@
           render(s, { isInitialLoad });
           tick();
         } else {
+          if (typeof s?.accessPin === 'string') {
+            setActivePin(s.accessPin);
+          }
           state = s;
+          updatePinGateUI(s);
           syncTimersFromServerState(s, { groupsChanged: false, isInitialLoad: false });
         }
       } catch {
+        updatePinGateUI(state);
         if (!timerActive) {
           $('timerStatus').textContent = '서버 연결을 확인하고 있습니다.';
         }
@@ -1203,7 +1302,56 @@
       sessionStorage.removeItem('sodam_admin_token');
       $('controls').classList.add('hidden');
       $('loginArea').classList.remove('hidden');
+      updatePinGateUI(state);
     }
+
+    $('submitMemberPin').onclick = () => {
+      const entered = $('memberPinInput').value.trim();
+      const requiredPin = getActivePin(state);
+
+      if (!requiredPin) {
+        updatePinGateUI(state);
+        return;
+      }
+      if (!entered || entered !== requiredPin) {
+        $('pinGateMsg').textContent = '입장 PIN이 일치하지 않습니다. 현장 PIN을 다시 확인해 주세요.';
+        return;
+      }
+
+      setVerifiedPin(entered);
+      $('pinGateMsg').textContent = '';
+      $('memberPinInput').value = '';
+      updatePinGateUI(state);
+      tick();
+    };
+
+    $('memberPinInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') $('submitMemberPin').click();
+    });
+
+    $('savePin').onclick = async () => {
+      const pin = $('adminPinInput').value.trim();
+      setActivePin(pin);
+      if (pin) {
+        setVerifiedPin(pin);
+      } else {
+        setVerifiedPin('');
+      }
+      updatePinGateUI(state);
+
+      try {
+        const s = await request('/pin', 'POST', { accessPin: pin });
+        lastRevision = s.revision;
+        render(s);
+      } catch {}
+
+      $('pinStatusMsg').textContent = pin
+        ? `현재 활성 PIN: ${pin} (저장됨)`
+        : '현재 PIN: 미설정 (PIN 해제됨)';
+      $('adminMsg').textContent = pin
+        ? `입장 PIN(${pin})이 설정되었습니다.`
+        : '입장 PIN이 해제되었습니다.';
+    };
 
     $('adminEntry').onclick = () => {
       $('adminPanel').classList.toggle('show');
@@ -1374,6 +1522,7 @@
       }
     };
 
+    updatePinGateUI(state);
     updateRoundBadge();
     refresh();
     setInterval(refresh, 2000);
