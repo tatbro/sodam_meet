@@ -397,7 +397,7 @@
         </div>
 
         <div class="row" style="margin-top:12px">
-          <button class="secondary" id="downloadRoundLog" type="button">라운드별 배치 다운로드 (CSV)</button>
+          <button class="secondary" id="downloadRoundLog" type="button">배치 기록 다운로드</button>
         </div>
 
         <div class="msg" id="adminMsg"></div>
@@ -536,7 +536,7 @@
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
 
-      $('adminMsg').textContent = `총 ${logs.length}개 라운드 배치 파일을 다운로드했습니다.`;
+      $('adminMsg').textContent = `총 ${logs.length}개 라운드별 배치 기록을 다운로드했습니다.`;
     }
 
     function updateRoundBadge() {
